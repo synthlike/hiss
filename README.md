@@ -144,6 +144,9 @@ Test results are shared with Claude by default; custom rules share output when
 accept its hunk. See the [running guide](docs/guide.md#running) for environments,
 saved runs, and more rule examples.
 
+The [environments guide](docs/environments.md) covers local and staging setup,
+1Password secrets, request IDs, and idempotency keys for retrying writes.
+
 ## Finding your way
 
 Ask Claude to “walk me through the auth flow” for a trail of steps anchored to

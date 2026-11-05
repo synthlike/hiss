@@ -195,6 +195,9 @@ name in red. A rule's `env = <name>` always runs in that one. `[go]` and
 `[forge]` set the built-in test runners' `env` and `share`; a rule matching
 `*.go` or `*.t.sol` replaces the runner instead.
 
+For a complete setup with secrets from 1Password, request IDs, idempotency
+keys, and database workflows, see [Environments for everyday development](environments.md).
+
 ```ini
 [env]
 name   = dev
