@@ -9,6 +9,7 @@ package text
 import (
 	"bytes"
 	"fmt"
+	"slices"
 )
 
 // Origin says where a run of text came from.
@@ -36,16 +37,21 @@ type piece struct {
 
 // store is the append-only add buffer shared by every Text derived from one New.
 // Bytes are only ever appended, so a slice header taken at snapshot time stays valid.
-type store struct{ data []byte }
+type store struct {
+	data []byte
+	nls  []int // offsets of the newlines in data, likewise append-only
+}
 
 // Text is an immutable document. The zero value is an empty document.
 type Text struct {
-	orig   []byte
-	add    []byte // view of store.data when this Text was made
-	store  *store
-	pieces []piece
-	size   int
-	lines  int // newlines in the document
+	orig    []byte
+	orignls []int  // offsets of the newlines in orig
+	add     []byte // view of store.data when this Text was made
+	addnls  []int  // view of store.nls likewise
+	store   *store
+	pieces  []piece
+	size    int
+	lines   int // newlines in the document
 }
 
 // New returns a document containing content, attributed to o.
@@ -53,7 +59,8 @@ type Text struct {
 func New(content []byte, o Origin) Text {
 	t := Text{orig: content, store: &store{}, size: len(content)}
 	if len(content) > 0 {
-		n := bytes.Count(content, nl)
+		t.orignls = appendNewlines(nil, content, 0)
+		n := len(t.orignls)
 		t.pieces = []piece{{src: fromOrig, len: len(content), lines: n, origin: o}}
 		t.lines = n
 	}
@@ -61,6 +68,31 @@ func New(content []byte, o Origin) Text {
 }
 
 var nl = []byte{'\n'}
+
+// appendNewlines appends the offsets of b's newlines, plus base, to nls.
+// The sources' newline offsets let line lookups jump into a piece instead of
+// scanning it; they're shared by every Text, so snapshots don't copy them.
+func appendNewlines(nls []int, b []byte, base int) []int {
+	for j := 0; ; {
+		k := bytes.IndexByte(b[j:], '\n')
+		if k < 0 {
+			return nls
+		}
+		nls = append(nls, base+j+k)
+		j += k + 1
+	}
+}
+
+// newlines returns the offsets of the newlines in p's source, and the index
+// of the first one in p.
+func (t Text) newlines(p piece) ([]int, int) {
+	nls := t.orignls
+	if p.src == fromAdd {
+		nls = t.addnls
+	}
+	i, _ := slices.BinarySearch(nls, p.start)
+	return nls, i
+}
 
 // Len returns the document size in bytes.
 func (t Text) Len() int { return t.size }
@@ -111,17 +143,20 @@ func (t Text) Replace(start, end int, s []byte, o Origin) Text {
 	if start == end && len(s) == 0 {
 		return t
 	}
-	nt := Text{orig: t.orig, store: t.store, size: t.size - (end - start) + len(s), lines: t.lines}
+	nt := Text{orig: t.orig, orignls: t.orignls, store: t.store, size: t.size - (end - start) + len(s), lines: t.lines}
 	if nt.store == nil {
 		nt.store = &store{}
 	}
 	var ins piece
 	if len(s) > 0 {
-		ins = piece{src: fromAdd, start: len(nt.store.data), len: len(s), lines: bytes.Count(s, nl), origin: o}
-		nt.store.data = append(nt.store.data, s...)
+		st := nt.store
+		n := len(st.nls)
+		st.nls = appendNewlines(st.nls, s, len(st.data))
+		ins = piece{src: fromAdd, start: len(st.data), len: len(s), lines: len(st.nls) - n, origin: o}
+		st.data = append(st.data, s...)
 		nt.lines += ins.lines
 	}
-	nt.add = nt.store.data
+	nt.add, nt.addnls = nt.store.data, nt.store.nls
 
 	pieces := make([]piece, 0, len(t.pieces)+2)
 	pos, i := 0, 0
@@ -147,15 +182,12 @@ func (t Text) Replace(start, end int, s []byte, o Origin) Text {
 	return nt
 }
 
-// cut returns the part [from, to) of p, counting newlines in the shorter side.
+// cut returns the part [from, to) of p.
 func (t Text) cut(p piece, from, to int) piece {
-	b := t.bytesOf(p)
 	q := piece{src: p.src, start: p.start + from, len: to - from, origin: p.origin}
-	if q.len <= p.len/2 {
-		q.lines = bytes.Count(b[from:to], nl)
-	} else {
-		q.lines = p.lines - bytes.Count(b[:from], nl) - bytes.Count(b[to:], nl)
-	}
+	nls, i := t.newlines(q)
+	j, _ := slices.BinarySearch(nls[i:], q.start+q.len)
+	q.lines = j
 	return q
 }
 
@@ -190,13 +222,8 @@ func (t Text) LineStart(line int) int {
 	pos, seen := 0, 0
 	for _, p := range t.pieces {
 		if seen+p.lines >= line {
-			b, j := t.bytesOf(p), 0
-			for {
-				j += bytes.IndexByte(b[j:], '\n') + 1
-				if seen++; seen == line {
-					return pos + j
-				}
-			}
+			nls, i := t.newlines(p)
+			return pos + nls[i+line-seen-1] - p.start + 1
 		}
 		seen += p.lines
 		pos += p.len
@@ -221,7 +248,9 @@ func (t Text) LineOf(off int) int {
 	pos, line := 0, 0
 	for _, p := range t.pieces {
 		if pos+p.len > off {
-			return line + bytes.Count(t.bytesOf(p)[:off-pos], nl)
+			nls, i := t.newlines(p)
+			j, _ := slices.BinarySearch(nls[i:], p.start+off-pos)
+			return line + j
 		}
 		line += p.lines
 		pos += p.len
