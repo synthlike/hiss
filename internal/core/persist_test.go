@@ -37,6 +37,28 @@ func proposeIn(t *testing.T, e *Editor, old, new string) *Proposal {
 	return ps[0]
 }
 
+func TestSaveProposalsOnlyOnChange(t *testing.T) {
+	root := t.TempDir()
+	e := persistEditor(t, root, "one\ntwo\n")
+	p := proposeIn(t, e, "one\n", "ONE\n")
+	e.SaveProposals()
+	file := filepath.Join(root, proposalsFile)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	e.SaveProposals() // nothing changed: not written again
+	if _, err := os.Stat(file); err == nil {
+		t.Fatal("rewritten without a change")
+	}
+	if err := e.Reply("claude", p.ID, "louder"); err != nil {
+		t.Fatal(err)
+	}
+	e.SaveProposals()
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("a reply wasn't saved: %v", err)
+	}
+}
+
 func TestProposalsSurviveRestart(t *testing.T) {
 	root := t.TempDir()
 	e := persistEditor(t, root, "one\ntwo\nthree\n")
