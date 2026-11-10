@@ -190,10 +190,12 @@ func (e *Editor) leavePR() {
 	e.Msg = fmt.Sprintf("left #%d; back on %s", p.N, shortRev(p.Back))
 }
 
-// refreshBuffers rereads the open files a checkout changed.
+// refreshBuffers rereads the open files that changed on disk (after a
+// checkout, or when the terminal regains focus), unless they have unsaved
+// changes.
 func (e *Editor) refreshBuffers() {
 	for _, b := range e.Bufs {
-		b.Refresh()
+		e.refresh(b)
 	}
 }
 

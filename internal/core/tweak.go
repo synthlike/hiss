@@ -128,6 +128,6 @@ func (e *Editor) retweakRedone() {
 func (b *Buffer) markSavedIfOnDisk() {
 	data, err := os.ReadFile(b.Path)
 	if err == nil && bytes.Equal(data, b.Text.Bytes()) || errors.Is(err, fs.ErrNotExist) && b.Text.Len() == 0 {
-		b.saved = b.Version
+		b.synced(data, err == nil)
 	}
 }

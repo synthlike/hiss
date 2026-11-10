@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"io/fs"
 	"os"
@@ -17,9 +18,10 @@ type Buffer struct {
 	Path    string // absolute
 	Name    string // as shown to the user
 	Text    text.Text
-	Version int  // bumped on every change
-	saved   int  // Version at the last load or save
-	output  bool // a run's output (*out*): not a file, never unsaved
+	Version int       // bumped on every change
+	saved   int       // Version at the last load or save
+	output  bool      // a run's output (*out*): not a file, never unsaved
+	disk    diskState // the file as hiss last read or wrote it
 
 	log     []logged    // every edit, for checking proposals against old versions
 	pending []*Proposal // pending proposals, kept in step with edits
@@ -59,7 +61,38 @@ func Open(path string) (*Buffer, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	return &Buffer{Path: abs, Name: path, Text: text.New(data, text.Origin{})}, nil
+	b := &Buffer{Path: abs, Name: path, Text: text.New(data, text.Origin{})}
+	b.disk = diskState{err == nil, sha256.Sum256(data)}
+	return b, nil
+}
+
+// diskState is what a buffer's file held when hiss last read or wrote it.
+type diskState struct {
+	exists bool
+	sum    [sha256.Size]byte
+}
+
+// synced records that data, the buffer's text, is what the file holds.
+func (b *Buffer) synced(data []byte, exists bool) {
+	b.saved = b.Version
+	b.disk = diskState{exists, sha256.Sum256(data)}
+}
+
+// changedOnDisk explains how the file differs from what hiss last read or
+// wrote, or returns "". A deleted file hasn't changed: saving loses nothing.
+// Contents are compared, not mtimes, so a touch or a checkout of the same
+// bytes doesn't count.
+func (b *Buffer) changedOnDisk() string {
+	data, err := os.ReadFile(b.Path)
+	switch {
+	case err != nil:
+		return ""
+	case !b.disk.exists:
+		return "the file exists on disk (:w! overwrites it)"
+	case sha256.Sum256(data) != b.disk.sum:
+		return "changed on disk since hiss read it (:w! overwrites, :e! reloads)"
+	}
+	return ""
 }
 
 // PendingCount returns the number of pending proposals in the buffer.
@@ -183,24 +216,47 @@ func overlaps(a, b, s, e int) bool {
 }
 
 // Refresh rereads the file if it has changed on disk and the buffer has no
-// unsaved changes of its own, so that saving never overwrites a change made
-// outside hiss.
-func (b *Buffer) Refresh() {
+// unsaved changes of its own. It returns the edit that took the buffer to the
+// file's text, and whether there was one.
+func (b *Buffer) Refresh() (text.Edit, bool) {
 	if b.Path == "" || b.output || b.Dirty() {
-		return
+		return text.Edit{}, false
 	}
-	data, err := os.ReadFile(b.Path)
-	if err != nil || bytes.Equal(data, b.Text.Bytes()) {
-		return
-	}
-	b.Restore(text.New(data, text.Origin{}))
-	b.saved = b.Version
+	return b.reload()
 }
 
-// Save writes the buffer atomically, keeping the file's permissions.
-func (b *Buffer) Save() error {
+// reload replaces the text with the file's, discarding unsaved changes. A
+// missing file leaves the buffer as it is.
+func (b *Buffer) reload() (text.Edit, bool) {
+	data, err := os.ReadFile(b.Path)
+	if err != nil {
+		return text.Edit{}, false
+	}
+	if bytes.Equal(data, b.Text.Bytes()) {
+		b.synced(data, true)
+		return text.Edit{}, false
+	}
+	e := b.Restore(text.New(data, text.Origin{}))
+	b.synced(data, true)
+	return e, true
+}
+
+// Save writes the buffer atomically, keeping the file's permissions. It
+// refuses when the file changed on disk since hiss last read or wrote it, so
+// a change made outside hiss is never lost silently.
+func (b *Buffer) Save() error { return b.save(false) }
+
+// Overwrite saves the buffer even if the file changed on disk.
+func (b *Buffer) Overwrite() error { return b.save(true) }
+
+func (b *Buffer) save(force bool) error {
 	if b.Path == "" {
 		return errors.New("no file name; use :w <path>")
+	}
+	if !force {
+		if why := b.changedOnDisk(); why != "" {
+			return errors.New(why)
+		}
 	}
 	mode := fs.FileMode(0o644)
 	if fi, err := os.Stat(b.Path); err == nil {
@@ -214,7 +270,8 @@ func (b *Buffer) Save() error {
 		return err
 	}
 	defer os.Remove(f.Name()) // no-op after a successful rename
-	if _, err := f.Write(b.Text.Bytes()); err != nil {
+	data := b.Text.Bytes()
+	if _, err := f.Write(data); err != nil {
 		f.Close()
 		return err
 	}
@@ -228,7 +285,7 @@ func (b *Buffer) Save() error {
 	if err := os.Rename(f.Name(), b.Path); err != nil {
 		return err
 	}
-	b.saved = b.Version
+	b.synced(data, true)
 	return nil
 }
 

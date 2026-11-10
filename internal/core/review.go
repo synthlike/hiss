@@ -409,7 +409,7 @@ func (e *Editor) revertHunk(s *Step) bool {
 	switch {
 	case dirty:
 	case b.Text.Len() == 0 && s.Created:
-		b.saved = b.Version
+		b.synced(nil, false)
 		return os.Remove(b.Path) == nil
 	default:
 		return b.Save() == nil

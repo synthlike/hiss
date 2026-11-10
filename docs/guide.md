@@ -65,6 +65,10 @@ and running tests, queries and requests.
 - **Pick up where you left off.** Pending hunks and their threads are kept in
   `.hiss/proposals.json`, so they survive a crash or restart; `:q!` discards
   them. A hunk whose old text has changed on disk in the meantime is dropped.
+- **Keep outside changes.** Files without unsaved edits reload when they change
+  on disk (on focus, or when you switch to them). If a file with unsaved edits
+  changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` brings your
+  version back).
 - **Point at code.** Select something in hiss, then ask Claude about "this"
   ("what does this do?"): it can read your selection.
 

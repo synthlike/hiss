@@ -219,7 +219,7 @@ func TestEnvNameFollowsRulesFile(t *testing.T) {
 	}
 	e.openFile(filepath.Join(e.Root, rulesFile))
 	e.Buf.Replace(0, 0, []byte("[env]\nname = local\n"), You)
-	e.save()
+	e.save(false)
 	if got := active(e); got != "local" {
 		t.Errorf("after saving %s: %q", rulesFile, got)
 	}

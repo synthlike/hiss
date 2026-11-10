@@ -206,7 +206,7 @@ func (e *Editor) undoSet(reason string) {
 		switch {
 		case len(u) == 0, dirty: // the user's unsaved edits aren't ours to write
 		case b.Text.Len() == 0 && ps[0].applied.created:
-			b.saved = b.Version
+			b.synced(nil, false)
 			if err := os.Remove(b.Path); err != nil {
 				failed = append(failed, e.relName(b))
 			}
