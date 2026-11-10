@@ -142,6 +142,21 @@ func FuzzReplace(f *testing.F) {
 	})
 }
 
+// BenchmarkLinesAtEnd looks up the last screenful of a 100k-line file with a
+// few edits in it, as drawing at the end of a long file does.
+func BenchmarkLinesAtEnd(b *testing.B) {
+	x := New(bytes.Repeat([]byte("some line of text\n"), 100_000), disk)
+	for i := range 10 {
+		x = x.Insert(x.LineStart(i*10_000), []byte("typed\n"), you)
+	}
+	n := x.LineCount()
+	for b.Loop() {
+		for l := n - 50; l < n; l++ {
+			x.LineOf(x.LineStart(l))
+		}
+	}
+}
+
 func checkAgainst(t *testing.T, i int, x Text, m model) {
 	t.Helper()
 	if !bytes.Equal(x.Bytes(), m.b) {
