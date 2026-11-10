@@ -23,7 +23,8 @@ type Buffer struct {
 	output  bool      // a run's output (*out*): not a file, never unsaved
 	disk    diskState // the file as hiss last read or wrote it
 
-	log     []logged    // every edit, for checking proposals against old versions
+	log     []logged    // the latest edits, for checking proposals against old versions
+	logFrom int         // the log holds every edit after this version
 	pending []*Proposal // pending proposals, kept in step with edits
 	applied []*Proposal // proposals applied without review, likewise
 	anchors []*anchor   // offsets other things point at, kept in step with edits
@@ -147,6 +148,10 @@ func (b *Buffer) release(a *anchor) {
 func (b *Buffer) record(e text.Edit) {
 	b.Version++
 	b.log = append(b.log, logged{b.Version, e})
+	if len(b.log) >= 2*maxLog { // trimmed in batches, copying so the old array is freed
+		b.log = slices.Clone(b.log[len(b.log)-maxLog:])
+		b.logFrom = b.log[0].version - 1
+	}
 	for _, a := range b.anchors {
 		a.off = e.Map(a.off, false) // text typed at an anchor goes after it
 	}
@@ -173,8 +178,16 @@ func (b *Buffer) record(e text.Edit) {
 	b.pending = keep
 }
 
+// maxLog is how many edits a buffer's log keeps at least. Checking against
+// an older version is refused: the agent re-reads. Checks cost up to the
+// square of the log's length, so it's kept short.
+const maxLog = 1000
+
+// knows reports whether the log has every edit since version.
+func (b *Buffer) knows(version int) bool { return version >= b.logFrom }
+
 // ChangedSince reports whether any edit after version touched [start, end) of
-// the current text.
+// the current text. Version must be one the log knows.
 func (b *Buffer) ChangedSince(version, start, end int) bool {
 	for i, l := range b.log {
 		if l.version <= version {
@@ -191,7 +204,9 @@ func (b *Buffer) ChangedSince(version, start, end int) bool {
 	return false
 }
 
-// mapFrom maps an offset in the text at version to the current text.
+// mapFrom maps an offset in the text at version to the current text. For a
+// version older than the log, it maps through the edits the log still has:
+// close enough for placing diagnostics a far-behind server sent.
 func (b *Buffer) mapFrom(version, off int, after bool) int {
 	for _, l := range b.log {
 		if l.version > version {

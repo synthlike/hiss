@@ -128,6 +128,9 @@ func (e *Editor) checkRegion(b *Buffer, start, end int, base *int) error {
 		if *base > b.Version || *base < 0 {
 			return fmt.Errorf("%s has no version %d (current is %d)", b.Name, *base, b.Version)
 		}
+		if !b.knows(*base) {
+			return fmt.Errorf("version %d of %s is too old to check (current is %d); re-read it with read_buffer", *base, b.Name, b.Version)
+		}
 		if b.ChangedSince(*base, start, end) {
 			return fmt.Errorf("the user changed this text in %s since version %d; re-read it with read_buffer", b.Name, *base)
 		}
