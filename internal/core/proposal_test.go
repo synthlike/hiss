@@ -20,6 +20,26 @@ func propose(t *testing.T, e *Editor, old, new string) *Proposal {
 	return ps[0]
 }
 
+func TestBaseOlderThanLogIsRefused(t *testing.T) {
+	e := newEditor(t, "a\nb\n")
+	old := e.Buf.Version
+	for range 2 * maxLog {
+		e.Buf.Replace(0, 0, []byte("x"), You)
+		e.Buf.Replace(0, 1, nil, You)
+	}
+	if len(e.Buf.log) >= 2*maxLog {
+		t.Fatalf("log has %d edits", len(e.Buf.log))
+	}
+	_, err := e.ProposeEdit("claude", e.Buf.Path, "b", "B", false, &old, "")
+	if err == nil || !strings.Contains(err.Error(), "too old") {
+		t.Fatalf("old base: %v", err)
+	}
+	recent := e.Buf.Version - maxLog/2
+	if _, err := e.ProposeEdit("claude", e.Buf.Path, "b", "B", false, &recent, ""); err != nil {
+		t.Fatalf("recent base: %v", err)
+	}
+}
+
 func TestAcceptAppliesSavesAndAttributes(t *testing.T) {
 	e := newEditor(t, "func a() {}\nfunc b() {}\n")
 	p := propose(t, e, "b()", "bee()")
