@@ -84,7 +84,7 @@ type Editor struct {
 	proposals map[int]*Proposal
 	nextID    int
 	sessions  map[string]*Session
-	caller    string           // session ID of the latest hiss tool call
+	caller    string           // session ID of the current or latest hiss tool call
 	now       func() time.Time // replaced in tests
 	notices   []Toast          // raised since the UI last took them
 	trail     *Trail           // the trail an agent shared, if any

@@ -63,6 +63,35 @@ func TestProposalRecordsCallerTurn(t *testing.T) {
 	}
 }
 
+func TestCallFromNamesTheSession(t *testing.T) {
+	e := newEditor(t, "a\nb\n")
+	e.Hook(HookEvent{SessionID: "s1", Event: "UserPromptSubmit"})
+	e.Hook(HookEvent{SessionID: "s2", Event: "UserPromptSubmit"})
+	// s1's call arrives after s2's hook: the call's own session wins.
+	e.Hook(HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__propose_edit"})
+	e.Hook(HookEvent{SessionID: "s2", Event: "PreToolUse", ToolName: "mcp__hiss__propose_edit"})
+	e.CallFrom("s1")
+	p1 := propose(t, e, "a", "A")
+	e.CallFrom("s2")
+	p2 := propose(t, e, "b", "B")
+	if p1.Session != "s1" || p2.Session != "s2" {
+		t.Fatalf("sessions %q %q", p1.Session, p2.Session)
+	}
+
+	e.CallFrom("s1")
+	if ps := e.ProposalsBy("claude"); len(ps) != 1 || ps[0] != p1 {
+		t.Errorf("s1 sees %d proposals", len(ps))
+	}
+	if _, err := e.Withdraw("claude", p2.ID); err == nil {
+		t.Error("s1 superseded s2's proposal")
+	}
+
+	e.CallFrom("gone") // a session hooks never reported: the latest hook's stands in
+	if e.Caller().ID != "s1" {
+		t.Errorf("caller %q", e.Caller().ID)
+	}
+}
+
 func TestAwaiting(t *testing.T) {
 	e := newEditor(t, "a\n")
 	clock := time.Unix(1000, 0)

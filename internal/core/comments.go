@@ -170,7 +170,7 @@ type WatchResult struct {
 func (e *Editor) Withdraw(agent string, id int) (undo func(), err error) {
 	p := e.proposals[id]
 	switch {
-	case p == nil || p.Agent != agent:
+	case p == nil || !e.mine(agent, p):
 		return nil, fmt.Errorf("no proposal #%d of yours", id)
 	case p.Status != Pending:
 		return nil, fmt.Errorf("proposal #%d is %s; only pending proposals can be superseded", id, p.Status)

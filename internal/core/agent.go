@@ -93,8 +93,28 @@ func (e *Editor) Sessions() []*Session {
 	return ss
 }
 
-// Caller returns the session that most recently started a hiss tool call, or nil.
+// Caller returns the session making the current hiss tool call, or nil.
 func (e *Editor) Caller() *Session { return e.sessions[e.caller] }
+
+// CallFrom names the session making the tool call about to run, as its bridge
+// reported it. Without one (other agents), or with one hooks haven't reported
+// (hooks not set up, or the session was cleared since the bridge started),
+// the session of the latest PreToolUse hook stands in.
+func (e *Editor) CallFrom(session string) {
+	if e.sessions[session] != nil {
+		e.caller = session
+	}
+}
+
+// mine reports whether p belongs to the calling agent: the same agent and,
+// when both are known, the same session.
+func (e *Editor) mine(agent string, p *Proposal) bool {
+	if p.Agent != agent {
+		return false
+	}
+	s := e.Caller()
+	return s == nil || p.Session == "" || p.Session == s.ID
+}
 
 // MarkAwaiting records that the calling session is waiting in await_review.
 func (e *Editor) MarkAwaiting() {
