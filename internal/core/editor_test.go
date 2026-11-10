@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/synthlike/hiss/internal/text"
 )
@@ -109,6 +110,130 @@ func TestSaveCreatesDirectories(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); string(got) != "package pkg\n" {
 		t.Errorf("file = %q", got)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestSaveKeepsOutsideChanges(t *testing.T) {
+	e := newEditor(t, "one\n")
+	path := e.Buf.Path
+	if err := os.WriteFile(path, []byte("outside\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.Buf.Replace(0, 0, []byte("mine "), You)
+	e.execute("w")
+	if !strings.Contains(e.Msg, "changed on disk") || readFile(t, path) != "outside\n" || !e.Buf.Dirty() {
+		t.Fatalf(":w: msg %q, file %q, dirty %v", e.Msg, readFile(t, path), e.Buf.Dirty())
+	}
+	e.execute("w!")
+	if got := readFile(t, path); got != "mine one\n" || e.Buf.Dirty() {
+		t.Fatalf(":w!: file %q, dirty %v", got, e.Buf.Dirty())
+	}
+	e.Buf.Replace(0, 0, []byte("again "), You) // what was written is known now
+	if err := e.Buf.Save(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSaveAfterTouch(t *testing.T) {
+	e := newEditor(t, "one\n")
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(e.Buf.Path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	e.Buf.Replace(0, 0, []byte("x"), You)
+	if err := e.Buf.Save(); err != nil {
+		t.Fatalf("same bytes, new mtime: %v", err)
+	}
+}
+
+func TestSaveDeletedFile(t *testing.T) {
+	e := newEditor(t, "one\n")
+	if err := os.Remove(e.Buf.Path); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Buf.Save(); err != nil || readFile(t, e.Buf.Path) != "one\n" {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestSaveFileCreatedMeanwhile(t *testing.T) {
+	b, err := Open(filepath.Join(t.TempDir(), "new.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(b.Path, []byte("theirs\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.Replace(0, 0, []byte("mine\n"), You)
+	if err := b.Save(); err == nil || readFile(t, b.Path) != "theirs\n" {
+		t.Fatalf("err %v, file %q", err, readFile(t, b.Path))
+	}
+}
+
+func TestSaveAsExistingFile(t *testing.T) {
+	e := newEditor(t, "one\n")
+	other := filepath.Join(filepath.Dir(e.Buf.Path), "other.txt")
+	if err := os.WriteFile(other, []byte("other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := e.Buf.Path
+	e.execute("w " + other)
+	if !strings.Contains(e.Msg, "exists") || e.Buf.Path != old || readFile(t, other) != "other\n" {
+		t.Fatalf(":w path: msg %q, path %s", e.Msg, e.Buf.Path)
+	}
+	e.execute("w! " + other)
+	if e.Buf.Path != other || readFile(t, other) != "one\n" {
+		t.Fatalf(":w! path: msg %q, path %s", e.Msg, e.Buf.Path)
+	}
+}
+
+func TestReloadFile(t *testing.T) {
+	e := newEditor(t, "one\ntwo\n")
+	e.Buf.Replace(0, 0, []byte("mine "), You)
+	if err := os.WriteFile(e.Buf.Path, []byte("outside\ntwo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.execute("e!")
+	if got := string(e.Buf.Text.Bytes()); got != "outside\ntwo\n" || e.Buf.Dirty() {
+		t.Fatalf("reloaded %q, dirty %v", got, e.Buf.Dirty())
+	}
+	keys(e, "u")
+	if got := string(e.Buf.Text.Bytes()); got != "mine one\ntwo\n" {
+		t.Fatalf("after undo %q", got)
+	}
+}
+
+func TestFocusRefreshesCleanBuffers(t *testing.T) {
+	e := newEditor(t, "one\ntwo\n")
+	keys(e, "j") // the cursor stays on "two"
+	if err := os.WriteFile(e.Buf.Path, []byte("zero\none\ntwo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.SetFocused(false)
+	e.SetFocused(true)
+	if got := string(e.Buf.Text.Bytes()); got != "zero\none\ntwo\n" || e.Buf.Dirty() {
+		t.Fatalf("text %q, dirty %v", got, e.Buf.Dirty())
+	}
+	if got := string(e.Buf.Text.Slice(e.Sel.Head, e.Sel.Head+3)); got != "two" {
+		t.Errorf("cursor on %q", got)
+	}
+
+	e.Buf.Replace(0, 0, []byte("mine "), You) // unsaved changes are kept
+	if err := os.WriteFile(e.Buf.Path, []byte("outside\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.SetFocused(true)
+	if got := string(e.Buf.Text.Bytes()); got != "mine zero\none\ntwo\n" {
+		t.Errorf("dirty buffer became %q", got)
 	}
 }
 

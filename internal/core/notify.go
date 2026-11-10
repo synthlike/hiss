@@ -29,10 +29,14 @@ func (e *Editor) reviewNotice(title, text string, added int) {
 	e.notify(title, text)
 }
 
-// SetFocused records whether the terminal has focus. Focusing starts the
-// countdown of a toast held while the user was away.
+// SetFocused records whether the terminal has focus. Focusing rereads files
+// changed outside hiss meanwhile and starts the countdown of a toast held
+// while the user was away.
 func (e *Editor) SetFocused(focused bool) {
 	e.Unfocused = !focused
+	if focused {
+		e.refreshBuffers()
+	}
 	if focused && e.Toast.Held {
 		e.Toast.Held, e.Toast.Until = false, e.now().Add(toastFor)
 	}

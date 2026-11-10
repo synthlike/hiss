@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -317,8 +318,9 @@ func (e *Editor) commandKey(k string) {
 	}
 }
 
-// saveAs gives the buffer a file name and writes it.
-func (e *Editor) saveAs(path string) {
+// saveAs gives the buffer a file name and writes it. Unless forced, it
+// refuses to overwrite another file that exists.
+func (e *Editor) saveAs(path string, force bool) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		e.Msg = failed("saving "+path, err)
@@ -328,8 +330,45 @@ func (e *Editor) saveAs(path string) {
 		e.Msg = path + " is already open"
 		return
 	}
-	e.Buf.Path, e.Buf.Name = abs, path
-	e.save()
+	b := e.Buf
+	oldPath, oldName, oldDisk := b.Path, b.Name, b.disk
+	if abs != b.Path {
+		b.Path, b.Name, b.disk = abs, path, diskState{}
+	}
+	if !e.save(force) {
+		b.Path, b.Name, b.disk = oldPath, oldName, oldDisk
+	}
+}
+
+// write saves the buffer, as path if given, for :w and :w!.
+func (e *Editor) write(path string, force bool) {
+	if path == "" {
+		e.save(force)
+	} else {
+		e.saveAs(path, force)
+	}
+}
+
+// reloadFile rereads the buffer's file, discarding unsaved changes; undo
+// brings them back.
+func (e *Editor) reloadFile() {
+	b := e.Buf
+	if b.Path == "" || b.output {
+		e.Msg = "no file to reload"
+		return
+	}
+	if _, err := os.Stat(b.Path); err != nil {
+		e.Msg = failed("reloading "+b.Name, err)
+		return
+	}
+	e.checkpointBuf(b)
+	if ed, ok := b.reload(); ok {
+		e.moveCursor(b, ed)
+		e.Msg = "reloaded " + b.Name + " (u brings your version back)"
+		return
+	}
+	b.undo = b.undo[:len(b.undo)-1]
+	e.Msg = b.Name + " is unchanged on disk"
 }
 
 // openFile shows the file at path, opening it if needed. An untouched
@@ -358,8 +397,13 @@ func (e *Editor) openFile(path string) {
 	}
 }
 
-func (e *Editor) save() bool {
-	if err := e.Buf.Save(); err != nil {
+// save writes the buffer; forced, even over changes made on disk.
+func (e *Editor) save(force bool) bool {
+	write := e.Buf.Save
+	if force {
+		write = e.Buf.Overwrite
+	}
+	if err := write(); err != nil {
 		e.Msg = failed("saving "+e.Buf.Name, err)
 		return false
 	}
@@ -489,6 +533,15 @@ func (e *Editor) SwitchTo(b *Buffer) {
 	e.Buf.sel, e.Buf.top = e.Sel, e.Top
 	e.Buf, e.Sel, e.Top, e.TopSub = b, b.sel, b.top, 0
 	e.Mode, e.goal = Normal, -1
+	e.refresh(b)
+}
+
+// refresh rereads b's file if it changed on disk and b has no unsaved
+// changes, keeping b's cursor on the same text.
+func (e *Editor) refresh(b *Buffer) {
+	if ed, ok := b.Refresh(); ok {
+		e.moveCursor(b, ed)
+	}
 }
 
 // Find returns the open buffer for an absolute path, or nil.
@@ -504,7 +557,7 @@ func (e *Editor) Find(path string) *Buffer {
 // OpenBuffer returns the buffer for path, opening it in the background if needed.
 func (e *Editor) OpenBuffer(path string) (*Buffer, error) {
 	if b := e.Find(path); b != nil {
-		b.Refresh()
+		e.refresh(b)
 		return b, nil
 	}
 	b, err := Open(path)

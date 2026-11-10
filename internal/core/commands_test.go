@@ -20,7 +20,7 @@ func TestCommandHints(t *testing.T) {
 		cmd  string
 		want []string
 	}{
-		{"w", []string{"w / write [path]", "wq / write-quit"}},
+		{"w", []string{"w / write [path]", "w! / write! [path]", "wq / write-quit"}},
 		{"write-", []string{"wq / write-quit"}},
 		{"hunk-r", []string{"hr / hunk-reject [reason]", "hra / hunk-reject-all [reason]"}},
 		{"hr why", []string{"hr / hunk-reject [reason]"}},

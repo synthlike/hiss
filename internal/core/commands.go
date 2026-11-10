@@ -16,21 +16,17 @@ type command struct {
 }
 
 var commands = []command{
-	{[]string{"w", "write"}, "[path]", "write the buffer, or save it as path", func(e *Editor, arg string) {
-		if arg == "" {
-			e.save()
-		} else {
-			e.saveAs(arg)
-		}
-	}},
+	{[]string{"w", "write"}, "[path]", "write the buffer, or save it as path", func(e *Editor, arg string) { e.write(arg, false) }},
+	{[]string{"w!", "write!"}, "[path]", "write the buffer even if the file changed on disk", func(e *Editor, arg string) { e.write(arg, true) }},
 	{[]string{"e", "edit"}, "<path>", "open a file", (*Editor).openFile},
+	{[]string{"e!", "edit!"}, "", "reload the file from disk, discarding unsaved changes", func(e *Editor, _ string) { e.reloadFile() }},
 	{[]string{"q", "quit"}, "", "quit", func(e *Editor, _ string) { e.quit() }},
 	{[]string{"q!", "quit!"}, "", "quit, discarding unsaved changes and pending hunks", func(e *Editor, _ string) {
 		e.ForgetProposals()
 		e.Quit = true
 	}},
 	{[]string{"wq", "write-quit"}, "", "write and quit", func(e *Editor, _ string) {
-		if e.save() {
+		if e.save(false) {
 			e.quit()
 		}
 	}},
