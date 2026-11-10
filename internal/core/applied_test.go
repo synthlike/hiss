@@ -129,6 +129,20 @@ func TestReviewRuleGlobs(t *testing.T) {
 	}
 }
 
+func TestEnvSourceIsHeld(t *testing.T) {
+	e := projectEditor(t, "a\n")
+	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte("[env]\nname = dev\nsource = .hiss/env/dev.sh\n"), 0o600)
+	for rel, held := range map[string]bool{".hiss/env/dev.sh": true, ".hiss/env/prod.sh": false} {
+		b, err := e.OpenBuffer(filepath.Join(e.Root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.holdReason(b) != ""; got != held {
+			t.Errorf("%s: held %v, want %v", rel, got, held)
+		}
+	}
+}
+
 func TestUndoSet(t *testing.T) {
 	e := projectEditor(t, "one\ntwo\nthree\n")
 	agentEdit(t, e, "two\n", "TWO\n")
