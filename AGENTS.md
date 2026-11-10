@@ -5,7 +5,8 @@ user reviews them inline. Aim for 80/20: small, pleasant and useful beats comple
 
 ## Layout
 
-- `cmd/hiss`: entry point (`hiss [files]`, `hiss mcp`, `hiss hook <event>`).
+- `cmd/hiss`: entry point (`hiss [file]`, `hiss setup`, `hiss mcp`, `hiss hook`,
+  `hiss hook watch`).
 - `internal/text`: immutable piece table with per-piece authorship (`Origin`) and
   position mapping across edits.
 - `internal/core`: the event loop. One goroutine owns all editor state; input, MCP,
@@ -14,7 +15,8 @@ user reviews them inline. Aim for 80/20: small, pleasant and useful beats comple
 - `internal/tools`: MCP tools, each defined once and run on the editor's loop.
 - `internal/ui`: tcell drawing and key names.
 - `internal/syntax`: a tiny lexer (comments, strings, numbers, keywords) for light highlighting.
-- `internal/lsp`: added when the build order reaches it.
+- `internal/lsp`: a small LSP client: full-text sync, diagnostics, definitions,
+  references, highlights and symbols. No completion, no rename.
 
 ## Rules
 
