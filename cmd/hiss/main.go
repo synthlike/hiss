@@ -156,12 +156,15 @@ func runMCP() error {
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "hiss", Version: version()},
 		&mcp.ServerOptions{Instructions: tools.Instructions})
+	// Claude Code starts its MCP servers with the session ID its hooks report,
+	// so calls can be tied to their session exactly.
+	session := os.Getenv("CLAUDE_CODE_SESSION_ID")
 	tools.Register(s, func(ctx context.Context, agent, tool string, args any) (json.RawMessage, error) {
 		raw, err := json.Marshal(args)
 		if err != nil {
 			return nil, err
 		}
-		return rpc.Call(ctx, sock, rpc.Request{Agent: agent, Tool: tool, Args: raw})
+		return rpc.Call(ctx, sock, rpc.Request{Agent: agent, Session: session, Tool: tool, Args: raw})
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

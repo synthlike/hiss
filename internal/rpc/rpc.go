@@ -15,9 +15,10 @@ import (
 )
 
 type Request struct {
-	Agent string          `json:"agent,omitempty"` // MCP client name, e.g. "claude-code"
-	Tool  string          `json:"tool"`
-	Args  json.RawMessage `json:"args,omitempty"`
+	Agent   string          `json:"agent,omitempty"`   // MCP client name, e.g. "claude-code"
+	Session string          `json:"session,omitempty"` // the agent's session, if the bridge knows it
+	Tool    string          `json:"tool"`
+	Args    json.RawMessage `json:"args,omitempty"`
 }
 
 type Response struct {

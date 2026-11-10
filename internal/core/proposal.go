@@ -166,11 +166,12 @@ func (e *Editor) announce(agent string, b *Buffer, n int) {
 // Proposal returns the proposal with id, or nil.
 func (e *Editor) Proposal(id int) *Proposal { return e.proposals[id] }
 
-// ProposalsBy returns an agent's proposals in creation order.
+// ProposalsBy returns the calling agent's proposals (its session's, when
+// known) in creation order.
 func (e *Editor) ProposalsBy(agent string) []*Proposal {
 	var ps []*Proposal
 	for _, p := range e.proposals {
-		if p.Agent == agent {
+		if e.mine(agent, p) {
 			ps = append(ps, p)
 		}
 	}

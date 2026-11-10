@@ -219,6 +219,7 @@ func Exec(ed *core.Editor, req rpc.Request) rpc.Response {
 		if t.name != req.Tool || t.exec == nil {
 			continue
 		}
+		ed.CallFrom(req.Session)
 		out, err := t.exec(ed, req.Agent, req.Args)
 		if err != nil {
 			return rpc.Response{Error: err.Error()}
