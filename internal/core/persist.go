@@ -51,7 +51,31 @@ type savedComment struct {
 // keeps it, so a second one can't overwrite the first's proposals.
 type persist struct {
 	on   bool
-	last []byte // what was last written, or read
+	last []byte     // what was last written, or read
+	key  persistKey // the state last written from
+}
+
+// persistKey changes whenever the kept proposals may have: a new proposal,
+// an edit, a review, a comment or its delivery. Checking it costs a walk over
+// the pending proposals, not a marshal on every key. A :w <path> rename is
+// picked up with the next change.
+type persistKey struct{ nextID, versions, pending, comments, delivered int }
+
+func (e *Editor) persistKey() persistKey {
+	k := persistKey{nextID: e.nextID}
+	for _, b := range e.Bufs {
+		k.versions += b.Version
+		k.pending += len(b.pending)
+		for _, p := range b.pending {
+			k.comments += len(p.Thread)
+			for _, c := range p.Thread {
+				if c.delivered {
+					k.delivered++
+				}
+			}
+		}
+	}
+	return k
 }
 
 // RestoreProposals reads the proposals kept by the last run and starts
@@ -61,7 +85,7 @@ func (e *Editor) RestoreProposals() {
 	if e.Root == "" {
 		return
 	}
-	e.persist.on = true
+	e.persist.on, e.persist.key = true, persistKey{nextID: -1} // the first save always looks
 	data, err := os.ReadFile(filepath.Join(e.Root, proposalsFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
@@ -151,6 +175,11 @@ func (e *Editor) SaveProposals() {
 	if !e.persist.on {
 		return
 	}
+	key := e.persistKey()
+	if key == e.persist.key {
+		return
+	}
+	e.persist.key = key
 	saved := savedProposals{NextID: e.nextID}
 	for _, b := range e.Bufs {
 		for _, p := range b.pending {
