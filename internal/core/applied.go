@@ -54,6 +54,11 @@ func (e *Editor) holdReason(b *Buffer) string {
 	if (&rule{match: c.review}).matches(rel) {
 		return "a [review] rule in " + rulesFile + " matches it"
 	}
+	for i := range c.envs {
+		if en := &c.envs[i]; en.source != "" && e.sourcePath(en) == b.Path {
+			return "runs in the " + en.name + " environment source it, with the user's credentials"
+		}
+	}
 	return ""
 }
 
