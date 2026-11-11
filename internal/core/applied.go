@@ -20,12 +20,16 @@ import (
 
 // Settle decides what becomes of the proposals an agent just made in one
 // buffer: with review, or when holdReason says so, they stay pending for the
-// user; otherwise they apply. It returns the hold reason, if any.
+// user, and the first to arrive with none pending takes an idle user to its
+// hunk; otherwise they apply. It returns the hold reason, if any.
 func (e *Editor) Settle(agent string, ps []*Proposal, review bool) string {
 	b := ps[0].Buf
 	why := e.holdReason(b)
 	if review || why != "" {
 		e.announce(agent, b, len(ps))
+		if e.PendingCount() == len(ps) && e.idle() {
+			e.jumpToProposal(ps[0])
+		}
 		return why
 	}
 	for _, p := range ps {

@@ -10,13 +10,18 @@ import (
 	"github.com/synthlike/hiss/internal/text"
 )
 
+// propose makes an agent's held proposal in the visible buffer and leaves the
+// cursor where it was, though Settle took it to the hunk (see jump_test.go),
+// so tests can move from the top.
 func propose(t *testing.T, e *Editor, old, new string) *Proposal {
 	t.Helper()
 	ps, err := e.ProposeEdit("claude", e.Buf.Path, old, new, false, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	sel, top, sub := e.Sel, e.Top, e.TopSub
 	e.Settle("claude", ps, true)
+	e.Sel, e.Top, e.TopSub = sel, top, sub
 	return ps[0]
 }
 

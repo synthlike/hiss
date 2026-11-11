@@ -56,7 +56,7 @@ func TestTrailCentersStep(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	keys(e, "] s") // height 8: the step and its note take 2 rows, 3 lines above
+	// show_trail opened step 1. Height 8: the step and its note take 2 rows, 3 lines above.
 	if e.Top != 46 || e.TopSub != 0 {
 		t.Errorf("top = %d/%d, want 46/0", e.Top, e.TopSub)
 	}
