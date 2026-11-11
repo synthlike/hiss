@@ -58,7 +58,7 @@ func TestParseRulesErrors(t *testing.T) {
 		"[a]\ninput = all\n":                              ".hissrun:2: input is paragraph or file, not \"all\"",
 		"[a]\nshare = yes\n":                              ".hissrun:2: share is true or false, not \"yes\"",
 		"[a]\nmatch = [\n":                                ".hissrun:2: match \"[\": syntax error in pattern",
-		"[a]\nrun = x\n":                                  ".hissrun:2: unknown key \"run\" (match, cmd, find, line, input, output, share, env)",
+		"[a]\nrun = x\n":                                  ".hissrun:2: unknown key \"run\" (match, cmd, find, line, then, input, output, share, env)",
 		"[a]\noutput = file\n":                            ".hissrun:2: output is out or below, not \"file\"",
 		"[a]\nline = (\n":                                 ".hissrun:2: line: error parsing regexp: missing closing ): `(`",
 		"[a]\nmatch = *.x\ncmd = x\nline = a\nfind = b\n": ".hissrun:1: [a] has both line and find; line sends the line itself",
@@ -325,5 +325,45 @@ func TestRuleSharesOnlyWhenAsked(t *testing.T) {
 	runOutput(t, e, ch, "enter")
 	if r := e.TakeRun("s1"); r == nil || r.Title != "s" || r.Tail != "a\n" {
 		t.Errorf("report %+v", r)
+	}
+}
+
+const thenRules = `[load]
+match  = *.w
+line   = ^load
+cmd    = cat items
+output = below
+
+[act]
+match = *.w
+line  = ^item
+cmd   = grep -vxF "$(cat)" items > items.new; mv items.new items
+then  = ^load
+
+[bad]
+match = *.w
+line  = ^bad
+cmd   = exit 1
+then  = ^load
+`
+
+func TestRuleThen(t *testing.T) {
+	e, ch := rulesEditor(t, "list.w", "load\nitem one\nitem two\n\nbad\n")
+	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte(thenRules), 0o600)
+	os.WriteFile(filepath.Join(e.Root, "items"), []byte("item one\nitem two\n"), 0o600)
+
+	gotoText(t, e, "item one")
+	keys(e, "enter")
+	pump(t, e, ch, finished(e)) // the action, then the load it starts
+	if got, want := e.Buf.Text.String(), "load\nitem two\n\nbad\n"; got != want {
+		t.Fatalf("after act, buffer:\n%s\nwant:\n%s", got, want)
+	}
+
+	os.WriteFile(filepath.Join(e.Root, "items"), []byte("item five\n"), 0o600)
+	gotoText(t, e, "bad")
+	keys(e, "enter")
+	pump(t, e, ch, finished(e))
+	if got := e.Buf.Text.String(); got != "load\nitem two\n\nbad\n" {
+		t.Errorf("a failed run shouldn't reload: buffer %q", got)
 	}
 }

@@ -49,6 +49,10 @@ type run struct {
 
 	into    *anchor // output = below: where in intoBuf the output goes, until it finishes
 	intoBuf *Buffer
+
+	then    *regexp.Regexp // then = <regexp>: run the line above thenAt it matches, once this succeeds
+	thenAt  *anchor        // the input's line in thenBuf, until it finishes
+	thenBuf *Buffer
 }
 
 type runState struct {
@@ -203,6 +207,7 @@ func (e *Editor) startRun(r *run) {
 		{"y", "run it", func(e *Editor) { e.launch(r, en) }},
 	}, Else: func(e *Editor, _ string) {
 		e.dropInto(r)
+		e.dropThen(r)
 		if p := r.proposal; p != nil {
 			p.runGoing, p.Ran = false, "not run: the user didn't confirm running it on "+en.name
 		}
@@ -347,6 +352,21 @@ func (e *Editor) finishRun(r *run, err error, cancelled bool) {
 	}
 	if r.into != nil {
 		e.writeBelow(r, output, status)
+	}
+	if r.thenAt != nil {
+		re, b, at := r.then, r.thenBuf, r.thenAt.off
+		e.dropThen(r) // :rerun doesn't follow it
+		if status == "ok" && slices.Contains(e.Bufs, b) {
+			e.runThen(re, b, at)
+		}
+	}
+}
+
+// dropThen forgets the line r's then searches up from.
+func (e *Editor) dropThen(r *run) {
+	if r.thenAt != nil {
+		r.thenBuf.release(r.thenAt)
+		r.thenAt, r.thenBuf = nil, nil
 	}
 }
 

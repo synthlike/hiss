@@ -239,12 +239,18 @@ line   = ^whiff
 cmd    = sh
 output = below
 
-# Enter on an item sends its action; for Answer, edit the "" at the end first
+# Enter on an item sends its action, then reloads the list; for Answer, edit
+# the "" at the end first
 [whiff-act]
 match = *.whiff
 line  = \t\[:.*\]$
 cmd   = whiff act
+then  = ^whiff
 ```
+
+`then = <regexp>` follows a run that succeeds with Enter on the nearest line
+above its input that matches: here the `whiff call` line, so the list shows
+what's left. A failed run, or one you've switched away from, isn't followed.
 
 `whiff call review/pending` in another file does the same for the writes
 waiting for your review.
