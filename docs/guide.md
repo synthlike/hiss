@@ -220,6 +220,35 @@ confirm = true
 env = dev
 ```
 
+`line = <regexp>` makes a rule run only on a line that matches, with that
+line as its input; the first rule that matches the file and the line wins.
+`output = below` puts the output in the file, in place of the lines under the
+input up to the next blank line, instead of the panel; a failed run leaves
+the file as it was. Together they turn a file into a small console. A
+[whiff](https://github.com/synthlike/whiff) inbox, `.hiss/runs/inbox.whiff`:
+
+```
+whiff call me/inbox
+```
+
+```ini
+# Enter on the whiff line (re)loads the inbox under it
+[whiff]
+match  = *.whiff
+line   = ^whiff
+cmd    = sh
+output = below
+
+# Enter on an item sends its action; for Answer, edit the "" at the end first
+[whiff-act]
+match = *.whiff
+line  = \t\[:.*\]$
+cmd   = whiff act
+```
+
+`whiff call review/pending` in another file does the same for the writes
+waiting for your review.
+
 To run Foundry tests with the project's own compiler:
 
 ```ini

@@ -27,6 +27,12 @@ import (
 // $dir, $line and $root set; hiss substitutes nothing itself. In Markdown, a
 // fenced block (```sql) runs with the rule for a file of that extension.
 //
+// With line = <regexp>, a rule runs only on a line that matches, and sends
+// that line; the first rule that matches the file and the line wins. With
+// output = below, a run's output also replaces the lines under its input, up
+// to the next blank line, so a command can fill the file with lines another
+// rule then runs on (a whiff inbox, and whiff act on its items).
+//
 // [env] sections name environments; runs source the active one's script
 // first, and a rule's env = <name> pins it to one. [go] and [forge] configure
 // the built-in runners. [review] lists files agents' edits always wait for
@@ -43,9 +49,11 @@ type rule struct {
 	match []string // globs: on the file name, or on the path from the root when they have a /
 	cmd   string
 	find  *regexp.Regexp
-	file  bool   // input = file: the whole file is the input
-	share bool   // the agent may see the output
-	env   string // the environment it always runs in; "" for the active one
+	line  *regexp.Regexp // runs only on a line this matches, with that line as input
+	below bool           // output = below: the output also replaces the lines under the input
+	file  bool           // input = file: the whole file is the input
+	share bool           // the agent may see the output
+	env   string         // the environment it always runs in; "" for the active one
 }
 
 // env is an environment runs can be switched between with :env.
@@ -114,6 +122,8 @@ func parseRules(src string) (*runConfig, error) {
 			return fmt.Errorf("%s:%d: [%s] has no match", rulesFile, start, r.name)
 		case r.cmd == "":
 			return fmt.Errorf("%s:%d: [%s] has no cmd", rulesFile, start, r.name)
+		case r.line != nil && r.find != nil:
+			return fmt.Errorf("%s:%d: [%s] has both line and find; line sends the line itself", rulesFile, start, r.name)
 		default:
 			c.rules = append(c.rules, *r)
 		}
@@ -211,6 +221,21 @@ func parseRules(src string) (*runConfig, error) {
 					return nil, bad("find: %v", err)
 				}
 				r.find = re
+			case "line":
+				re, err := regexp.Compile(val)
+				if err != nil {
+					return nil, bad("line: %v", err)
+				}
+				r.line = re
+			case "output":
+				switch val {
+				case "out":
+					r.below = false
+				case "below":
+					r.below = true
+				default:
+					return nil, bad("output is out or below, not %q", val)
+				}
 			case "input":
 				switch val {
 				case "paragraph":
@@ -225,7 +250,7 @@ func parseRules(src string) (*runConfig, error) {
 			case "env":
 				r.env, pins = val, append(pins, pin{val, n})
 			default:
-				return nil, bad("unknown key %q (match, cmd, find, input, share, env)", key)
+				return nil, bad("unknown key %q (match, cmd, find, line, input, output, share, env)", key)
 			}
 		}
 		if err != nil {
@@ -265,6 +290,22 @@ func findRule(rules []rule, rel string) *rule {
 		}
 	}
 	return nil
+}
+
+// ruleAt returns the rule that runs on text, the cursor's line, in the file
+// rel: the first whose match takes rel and whose line, if set, matches text.
+// matched says whether any rule takes rel at all.
+func ruleAt(rules []rule, rel, text string) (r *rule, matched bool) {
+	for i := range rules {
+		if !rules[i].matches(rel) {
+			continue
+		}
+		matched = true
+		if l := rules[i].line; l == nil || l.MatchString(text) {
+			return &rules[i], true
+		}
+	}
+	return nil, matched
 }
 
 // output says what r's command prints, as far as its files tell: a table for
@@ -308,7 +349,17 @@ func (e *Editor) runRule(r *rule, input string, from, to int) {
 		fmt.Fprintf(&show, "  < %s:%d-%d", e.relName(b), from+1, to+1)
 	}
 	run.show = show.String()
+	if r.below {
+		off := b.Text.Len()
+		if to+1 < b.Text.LineCount() {
+			off = b.Text.LineStart(to + 1)
+		}
+		run.into, run.intoBuf = b.anchor(off), b
+	}
 	e.startRun(run)
+	if e.runs.going != run && e.Menu == nil { // it didn't start, nor is it asking
+		e.dropInto(run)
+	}
 }
 
 // findUp searches upward from the cursor's line for re and returns the
@@ -407,11 +458,19 @@ func (e *Editor) runByRule(rules []rule) bool {
 		rel = r
 	}
 	sel := e.Mode == Select
-	if r := findRule(rules, rel); r != nil {
+	cur := e.line()
+	r, matched := ruleAt(rules, rel, string(b.Text.Line(min(cur, b.Text.LineCount()-1))))
+	if r == nil && matched {
+		e.Msg = "no rule in " + rulesFile + " runs this line"
+		return true
+	}
+	if r != nil {
 		switch {
 		case sel:
 			s, from, to := e.selection()
 			e.runRule(r, s, from, to)
+		case r.line != nil:
+			e.runRule(r, e.lines(cur, cur), cur, cur)
 		case r.file:
 			e.runRule(r, b.Text.String(), 0, max(b.Lines()-1, 0))
 		case r.find != nil:
@@ -433,7 +492,7 @@ func (e *Editor) runByRule(rules []rule) bool {
 	if !ok {
 		return false
 	}
-	r := findRule(rules, "block."+lang)
+	r = findRule(rules, "block."+lang)
 	if r == nil || r.find != nil {
 		e.Msg = fmt.Sprintf("no rule for %s blocks in %s", lang, rulesFile)
 		return true

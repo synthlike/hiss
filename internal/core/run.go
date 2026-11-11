@@ -46,6 +46,9 @@ type run struct {
 	output  *syntax.Lang // what its output is, for highlighting; nil to guess
 
 	proposal *Proposal // the run proposal it's running, if it is one
+
+	into    *anchor // output = below: where in intoBuf the output goes, until it finishes
+	intoBuf *Buffer
 }
 
 type runState struct {
@@ -199,6 +202,7 @@ func (e *Editor) startRun(r *run) {
 	e.Menu = &Menu{Title: "run " + e.label(r) + "?", Items: []MenuItem{
 		{"y", "run it", func(e *Editor) { e.launch(r, en) }},
 	}, Else: func(e *Editor, _ string) {
+		e.dropInto(r)
 		if p := r.proposal; p != nil {
 			p.runGoing, p.Ran = false, "not run: the user didn't confirm running it on "+en.name
 		}
@@ -229,7 +233,7 @@ func (e *Editor) launch(r *run, en *env) {
 		header += "# " + w + "\n"
 	}
 	e.setOut(header, len(header))
-	if e.Buf != out {
+	if e.Buf != out && r.into == nil { // output = below shows in the file instead
 		e.runs.panel = true
 	}
 
@@ -337,6 +341,49 @@ func (e *Editor) finishRun(r *run, err error, cancelled bool) {
 		if w := e.diskWarning(r.warnDir, r.warnAll); w != "" {
 			e.Msg += "; " + w
 		}
+		if r.into != nil && status != "ok" {
+			e.Msg += "; the file is as it was (space o for the output)"
+		}
+	}
+	if r.into != nil {
+		e.writeBelow(r, output, status)
+	}
+}
+
+// writeBelow puts a finished output = below run's output in its file, in
+// place of the lines under its input up to the next blank line, and saves
+// the file if it had no unsaved changes. A run that failed leaves the file
+// alone. Later runs of r (:rerun) write to *out* only.
+func (e *Editor) writeBelow(r *run, output, status string) {
+	b, at := r.intoBuf, r.into.off
+	e.dropInto(r)
+	if status != "ok" || !slices.Contains(e.Bufs, b) {
+		return
+	}
+	t := b.Text
+	start := min(at, t.Len())
+	end := start
+	for l := t.LineOf(start); l < b.Lines() && strings.TrimSpace(string(t.Line(l))) != ""; l++ {
+		end = min(t.LineEnd(l)+1, t.Len())
+	}
+	if start == t.Len() && start > 0 && t.Slice(start-1, start)[0] != '\n' {
+		output = "\n" + output // after a last line with no newline
+	}
+	dirty := b.Dirty()
+	e.checkpointBuf(b)
+	e.moveCursor(b, b.Replace(start, end, []byte(output), text.Origin{}))
+	if !dirty {
+		if err := b.Save(); err != nil {
+			e.Msg = failed("saving "+b.Name, err)
+		}
+	}
+}
+
+// dropInto forgets where r's output = below goes.
+func (e *Editor) dropInto(r *run) {
+	if r.into != nil {
+		r.intoBuf.release(r.into)
+		r.into, r.intoBuf = nil, nil
 	}
 }
 
