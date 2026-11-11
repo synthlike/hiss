@@ -93,7 +93,7 @@ var byExt = map[string]*Lang{
 	// Dotfiles: filepath.Ext(".bashrc") is the whole name.
 	".bashrc": Hash, ".zshrc": Hash, ".profile": Hash, ".envrc": Hash, ".env": Hash, ".hissrun": Hash,
 	".json": JSON,
-	".sql":  SQL, ".http": HTTP,
+	".sql":  SQL, ".http": HTTP, ".hurl": Hurl,
 	".tf": HCL, ".tfvars": HCL, ".hcl": HCL,
 	".dockerfile": Docker,
 	".md":         Markdown, ".markdown": Markdown,
