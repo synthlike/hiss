@@ -50,7 +50,8 @@ type StepInput struct {
 // Line returns the step's current 0-based line.
 func (s *Step) Line() int { return s.Buf.Text.LineOf(s.at.off) }
 
-// ShowTrail replaces the current trail with one from an agent.
+// ShowTrail replaces the current trail with one from an agent and, unless
+// the user is busy typing or picking, takes them to its first step.
 func (e *Editor) ShowTrail(agent, title string, steps []StepInput) error {
 	t, err := e.newTrail(agent, title, steps)
 	if err != nil {
@@ -61,6 +62,10 @@ func (e *Editor) ShowTrail(agent, title string, steps []StepInput) error {
 	}
 	e.setTrail(t)
 	e.notify(agent, fmt.Sprintf("shared a trail: %s, %s (]s to walk it)", title, plural(len(steps), "step")))
+	if e.idle() && len(t.Steps) > 0 {
+		e.goToStep(0)
+		e.scroll()
+	}
 	return nil
 }
 

@@ -27,15 +27,16 @@ func TestTrail(t *testing.T) {
 		t.Fatalf("rows = %+v", rows)
 	}
 
+	if l, _ := e.Cursor(); e.Buf != f || l != 1 || !strings.HasPrefix(e.Msg, "step 1/2") {
+		t.Errorf("show_trail: %s line %d msg %q, want step 1", e.Buf.Name, l, e.Msg)
+	}
+
+	e.setHead(0)
 	keys(e, "i z enter esc") // a new first line: step 1 must follow its text
 	if l := e.trail.Steps[0].Line(); l != 2 {
 		t.Fatalf("step 1 on line %d after an edit above, want 2", l)
 	}
 
-	keys(e, "] s")
-	if l, _ := e.Cursor(); e.Buf != f || l != 2 || !strings.HasPrefix(e.Msg, "step 1/2") {
-		t.Errorf("]s: %s line %d msg %q", e.Buf.Name, l, e.Msg)
-	}
 	keys(e, "] s")
 	if e.Msg != "step 2/2: then g" {
 		t.Errorf("a note's paragraphs should join on the message line: %q", e.Msg)
