@@ -108,12 +108,15 @@ func TestReviewCommit(t *testing.T) {
 	if !strings.HasSuffix(e.Msg, " second: 2 hunks (]s to walk it, + - # on a hunk)") {
 		t.Errorf("msg %q", e.Msg)
 	}
-	rows := e.TrailRows()[1]
+	rows := e.TrailAbove()[1]
 	if len(rows) != 2 || rows[0].Text != "1. +2 -1" || !rows[1].Removed || rows[1].Text != "two" {
 		t.Errorf("rows %+v", rows)
 	}
 	if got := e.ChangedLines(); len(got) != 2 || !got[1] || !got[2] {
 		t.Errorf("changed lines %v", got)
+	}
+	if got := e.ReviewLines(); len(got) != 2 || !got[1] || !got[2] {
+		t.Errorf("review lines %v", got)
 	}
 	keys(e, "] s")
 	if e.line() != 8 { // "nine" went: the step is on the line above
@@ -179,7 +182,7 @@ func TestReviewCapsRemovedLines(t *testing.T) {
 	commit(strings.Repeat("x\n", 20), "first of many")
 	commit("y\n", "replace them")
 	e.review("")
-	rows := e.TrailRows()[0]
+	rows := e.TrailAbove()[0]
 	if len(rows) != maxRemoved+2 || rows[len(rows)-1].Text != "… 8 more" {
 		t.Errorf("%d rows, last %+v", len(rows), rows[len(rows)-1])
 	}

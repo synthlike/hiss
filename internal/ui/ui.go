@@ -150,7 +150,8 @@ func Draw(s Screen, ed *core.Editor) {
 	w, h := s.Size()
 	t := ed.Buf.Text
 	hunks := ed.Hunks()
-	trailRows := ed.TrailRows()
+	trailRows, trailAbove := ed.TrailRows(), ed.TrailAbove()
+	reviewed := ed.ReviewLines() // lines a review hunk added
 	syn := highlight(ed.Lang(), t, ed.Top, h)
 	cursor := ed.Sel.Head
 	curLine, _ := ed.Cursor()
@@ -233,12 +234,18 @@ func Draw(s Screen, ed *core.Editor) {
 				}
 			}
 		}
+		for _, n := range trailAbove[line] {
+			if visible() {
+				drawTrailRow(s, row, w, g, n)
+				row++
+			}
+		}
 		base, mark := styleText, " "
 		hunk := hunkOn[line]
 		switch {
 		case hunk != nil && hunk.Removes:
 			base, mark = styleRemoved, "-"
-		case hunk != nil && hunk.Tweaked:
+		case hunk != nil && hunk.Tweaked, hunk == nil && reviewed[line]:
 			base, mark = styleAdded, "+"
 		}
 		start, end := t.LineStart(line), t.LineEnd(line)
@@ -313,23 +320,10 @@ func Draw(s Screen, ed *core.Editor) {
 			}
 		}
 		for _, n := range trailRows[line] {
-			if !visible() {
-				continue
+			if visible() {
+				drawTrailRow(s, row, w, g, n)
+				row++
 			}
-			mark, st := "┆", styleAgentNote
-			switch {
-			case n.Note:
-				mark = "▸"
-			case n.Removed:
-				mark, st = "-", styleRemoved
-			case n.GitHub:
-				mark, st = "▌", styleGitHub
-			case n.Mine:
-				st = styleYourNote
-			}
-			s.Put(0, row, mark, st)
-			drawText(s, g, row, w, n.Text, 0, style(st))
-			row++
 		}
 		line++
 	}
@@ -460,6 +454,24 @@ func drawDiffLine(s Screen, row, w, g int, dl diffLine, j int) {
 func inSpans(spans [][2]int, off int) bool {
 	i := sort.Search(len(spans), func(i int) bool { return spans[i][1] > off })
 	return i < len(spans) && spans[i][0] <= off
+}
+
+// drawTrailRow draws a row of the trail: a step's note, a reviewed hunk's old
+// line, or a comment.
+func drawTrailRow(s Screen, row, w, g int, n core.NoteLine) {
+	mark, st := "┆", styleAgentNote
+	switch {
+	case n.Note:
+		mark = "▸"
+	case n.Removed:
+		mark, st = "-", styleRemoved
+	case n.GitHub:
+		mark, st = "▌", styleGitHub
+	case n.Mine:
+		st = styleYourNote
+	}
+	s.Put(0, row, mark, st)
+	drawText(s, g, row, w, n.Text, 0, style(st))
 }
 
 // rowSpans returns the columns of the spans on Added line row, sorted.

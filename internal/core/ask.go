@@ -71,7 +71,7 @@ func (e *Editor) QuestionCount() int {
 // openQuestion shows the oldest unanswered question, unless one is open or
 // the user is typing, picking or in a menu.
 func (e *Editor) openQuestion() {
-	if e.Asking != nil || e.Mode != Normal || e.Picker != nil || e.Menu != nil {
+	if !e.idle() {
 		return
 	}
 	for _, q := range e.questions {
@@ -80,6 +80,12 @@ func (e *Editor) openQuestion() {
 			return
 		}
 	}
+}
+
+// idle reports whether the user is between commands: in normal mode with no
+// popup, picker or menu open, so something an agent sends can take the screen.
+func (e *Editor) idle() bool {
+	return e.Asking == nil && e.Mode == Normal && e.Picker == nil && e.Menu == nil
 }
 
 // reopenQuestions shows questions closed with esc again.
