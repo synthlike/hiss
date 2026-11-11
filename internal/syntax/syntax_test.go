@@ -47,6 +47,9 @@ func TestLex(t *testing.T) {
 			`keyword:defn | comment:; c | keyword:let | string:"a\"b" | string:\( | number::key | number:1/2 | number:-3.5e2 | number:.5`},
 		{Lisp, "#| block\n|# (define-syntax my-let #\\space 'if #t \"two\nlines\")",
 			"comment:#| block\n|# | keyword:define-syntax | string:#\\space | keyword:if | keyword:#t | string:\"two\nlines\""},
+		{Hurl, "# login\nPOST https://x.io:8080/v1/{{id}}#frag\nAuthorization: Bearer {{token}}\n```json\n{\"n\": 1} # body\n```\nHTTP/1.1 200\n[Asserts]\njsonpath \"$.n\" == 1 # one\nheader \"Etag\" not exists",
+			"comment:# login | keyword:POST | number:{{id}} | number:{{token}} | string:```json | string:{\"n\": 1} # body | string:``` | " +
+				"keyword:HTTP/1.1 | number:200 | heading:[Asserts] | keyword:jsonpath | string:\"$.n\" | number:1 | comment:# one | keyword:header | string:\"Etag\" | keyword:not | keyword:exists"},
 	}
 	for _, c := range cases {
 		if got := marks(c.src, c.lang.Lex([]byte(c.src))); got != c.want {
@@ -57,7 +60,7 @@ func TestLex(t *testing.T) {
 
 func TestForPath(t *testing.T) {
 	for path, want := range map[string]*Lang{
-		"/x/main.go": Go, "a.TS": CLike, "run.sh": Hash, "go.mod": nil, "p.json": JSON, "README.md": Markdown, "q.SQL": SQL, "gh.http": HTTP, "Makefile": nil,
+		"/x/main.go": Go, "a.TS": CLike, "run.sh": Hash, "go.mod": nil, "p.json": JSON, "README.md": Markdown, "q.SQL": SQL, "gh.http": HTTP, "api.hurl": Hurl, "Makefile": nil,
 		"main.tf": HCL, "Dockerfile": Docker, "x/Dockerfile.dev": Docker, "app.dockerfile": Docker, "/h/.zshrc": Hash,
 		"Counter.t.sol": Solidity, "init.el": Lisp, "core.CLJ": Lisp, "x.scm": Lisp,
 	} {
