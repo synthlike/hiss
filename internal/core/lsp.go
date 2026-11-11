@@ -19,6 +19,7 @@ import (
 type langServer interface {
 	Open(path, lang string, version int, t text.Text)
 	Change(path string, version int, t text.Text)
+	Close(path string)
 	Definition(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Location, error)
 	References(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Location, error)
 	Highlights(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Range, error)

@@ -20,6 +20,7 @@ var commands = []command{
 	{[]string{"w!", "write!"}, "[path]", "write the buffer even if the file changed on disk", func(e *Editor, arg string) { e.write(arg, true) }},
 	{[]string{"e", "edit"}, "<path>", "open a file", (*Editor).openFile},
 	{[]string{"e!", "edit!"}, "", "reload the file from disk, discarding unsaved changes", func(e *Editor, _ string) { e.reloadFile() }},
+	{[]string{"bc", "buffer-close"}, "", "close the buffer, unless it has unsaved changes, pending hunks or trail steps", func(e *Editor, _ string) { e.closeBuffer() }},
 	{[]string{"q", "quit"}, "", "quit", func(e *Editor, _ string) { e.quit() }},
 	{[]string{"q!", "quit!"}, "", "quit, discarding unsaved changes and pending hunks", func(e *Editor, _ string) {
 		e.ForgetProposals()

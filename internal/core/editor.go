@@ -99,9 +99,12 @@ type Editor struct {
 	related   relatedState
 	runs      runState
 	persist   persist
+	useSeq    int            // bumped each time a buffer is used; see Buffer.used
+	closed    map[string]int // by path: the version a closed buffer's file reopens at
 }
 
 func New(b *Buffer) *Editor {
+	b.shown = true
 	return &Editor{Bufs: []*Buffer{b}, Buf: b, goal: -1, proposals: map[int]*Proposal{},
 		sessions: map[string]*Session{}, now: time.Now}
 }
@@ -527,6 +530,8 @@ func (e *Editor) restore(stack *[]snapshot) {
 
 // SwitchTo shows b, saving the current buffer's view.
 func (e *Editor) SwitchTo(b *Buffer) {
+	b.shown = true
+	e.use(b)
 	if b == e.Buf {
 		return
 	}
@@ -558,9 +563,10 @@ func (e *Editor) Find(path string) *Buffer {
 func (e *Editor) OpenBuffer(path string) (*Buffer, error) {
 	if b := e.Find(path); b != nil {
 		e.refresh(b)
+		e.use(b)
 		return b, nil
 	}
-	b, err := Open(path)
+	b, err := e.Load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -568,5 +574,6 @@ func (e *Editor) OpenBuffer(path string) (*Buffer, error) {
 		b.Name = rel
 	}
 	e.Bufs = append(e.Bufs, b)
+	e.use(b)
 	return b, nil
 }
