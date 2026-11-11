@@ -31,7 +31,10 @@ import (
 // that line; the first rule that matches the file and the line wins. With
 // output = below, a run's output also replaces the lines under its input, up
 // to the next blank line, so a command can fill the file with lines another
-// rule then runs on (a whiff inbox, and whiff act on its items).
+// rule then runs on (a whiff inbox, and whiff act on its items). With
+// then = <regexp>, a run that succeeds is followed by Enter on the nearest
+// line above its input that matches, such as the line that loads the list
+// it acted on.
 //
 // [env] sections name environments; runs source the active one's script
 // first, and a rule's env = <name> pins it to one. [go] and [forge] configure
@@ -51,6 +54,7 @@ type rule struct {
 	find  *regexp.Regexp
 	line  *regexp.Regexp // runs only on a line this matches, with that line as input
 	below bool           // output = below: the output also replaces the lines under the input
+	then  *regexp.Regexp // after a run that succeeds, run the nearest line above the input this matches
 	file  bool           // input = file: the whole file is the input
 	share bool           // the agent may see the output
 	env   string         // the environment it always runs in; "" for the active one
@@ -227,6 +231,12 @@ func parseRules(src string) (*runConfig, error) {
 					return nil, bad("line: %v", err)
 				}
 				r.line = re
+			case "then":
+				re, err := regexp.Compile(val)
+				if err != nil {
+					return nil, bad("then: %v", err)
+				}
+				r.then = re
 			case "output":
 				switch val {
 				case "out":
@@ -250,7 +260,7 @@ func parseRules(src string) (*runConfig, error) {
 			case "env":
 				r.env, pins = val, append(pins, pin{val, n})
 			default:
-				return nil, bad("unknown key %q (match, cmd, find, line, input, output, share, env)", key)
+				return nil, bad("unknown key %q (match, cmd, find, line, then, input, output, share, env)", key)
 			}
 		}
 		if err != nil {
@@ -327,6 +337,9 @@ func (r *rule) output() *syntax.Lang {
 func (e *Editor) runRule(r *rule, input string, from, to int) {
 	b := e.Buf
 	line := e.line()
+	if r.line != nil {
+		line = from // a then run's line isn't the cursor's
+	}
 	run := &run{title: r.name, what: e.relName(b), dir: e.Root, share: r.share, pin: r.env,
 		env: []string{"file=" + b.Path, "dir=" + filepath.Dir(b.Path),
 			"line=" + strconv.Itoa(line+1), "root=" + e.Root}, output: r.output()}
@@ -356,10 +369,58 @@ func (e *Editor) runRule(r *rule, input string, from, to int) {
 		}
 		run.into, run.intoBuf = b.anchor(off), b
 	}
+	if r.then != nil {
+		run.then, run.thenAt, run.thenBuf = r.then, b.anchor(b.Text.LineStart(from)), b
+	}
 	e.startRun(run)
 	if e.runs.going != run && e.Menu == nil { // it didn't start, nor is it asking
 		e.dropInto(run)
+		e.dropThen(run)
 	}
+}
+
+// runThen follows a then run: it finds the nearest line above the input that
+// matches then and runs the rule for that line, as Enter there would, unless
+// the user has moved to another file. That run doesn't follow its own then,
+// so two rules can't chain forever.
+func (e *Editor) runThen(re *regexp.Regexp, b *Buffer, input int) {
+	if e.Buf != b {
+		return
+	}
+	c, err := e.loadRunConfig()
+	if err != nil {
+		e.Msg = err.Error()
+		return
+	}
+	t := b.Text
+	for l := t.LineOf(min(input, t.Len())) - 1; l >= 0; l-- {
+		s := string(t.Line(l))
+		if !re.MatchString(s) {
+			continue
+		}
+		rel := b.Path
+		if r, ok := e.underRoot(b.Path); ok {
+			rel = r
+		}
+		r, _ := ruleAt(c.rules, rel, s)
+		if r == nil {
+			e.Msg = joinMsg(e.Msg, fmt.Sprintf("no rule in %s runs line %d (then)", rulesFile, l+1))
+			return
+		}
+		once := *r
+		once.then = nil
+		e.runRule(&once, e.lines(l, l), l, l)
+		return
+	}
+	e.Msg = joinMsg(e.Msg, fmt.Sprintf("nothing above matches %s (then)", re))
+}
+
+// joinMsg adds s to the message msg, if there is one.
+func joinMsg(msg, s string) string {
+	if msg == "" {
+		return s
+	}
+	return msg + "; " + s
 }
 
 // findUp searches upward from the cursor's line for re and returns the
