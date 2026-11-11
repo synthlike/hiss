@@ -405,6 +405,24 @@ func TestAgentSpinner(t *testing.T) {
 	}
 }
 
+func TestDrawControlCharacters(t *testing.T) {
+	ed := core.New(&core.Buffer{Path: "/p/a.txt", Name: "a.txt", Text: text.New([]byte("x\ry\x1b[2Jz\n"), text.Origin{})})
+	ed.Resize(20, 8)
+	ed.Msg = "one\n\ntwo"
+	g := newGrid(20, 8)
+	Draw(g, ed)
+	for y := range g.h {
+		for x, r := range g.cells[y] {
+			if r < ' ' || r == 0x7f {
+				t.Fatalf("cell %d,%d holds %q; row %q", x, y, r, g.row(y))
+			}
+		}
+	}
+	if got := g.row(0); got != "   1 x y [2Jz" {
+		t.Errorf("text row = %q", got)
+	}
+}
+
 func TestDrawWrappedMessage(t *testing.T) {
 	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("a\nb\nc\n"), text.Origin{})})
 	ed.Resize(20, 8)
