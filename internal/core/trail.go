@@ -102,8 +102,23 @@ func (e *Editor) clearTrail() {
 
 // TrailRows returns the rows drawn under lines of the visible buffer for the
 // trail: each step's note, then its comment thread; and a PR's draft comments.
+// An undecided review hunk that adds lines has its note and old lines above
+// it instead (TrailAbove), and its thread under its last line.
 func (e *Editor) TrailRows() map[int][]NoteLine {
+	_, below := e.trailRows()
+	return below
+}
+
+// TrailAbove returns the rows drawn above lines of the visible buffer for the
+// trail: the notes and old lines of review hunks that add lines.
+func (e *Editor) TrailAbove() map[int][]NoteLine {
+	above, _ := e.trailRows()
+	return above
+}
+
+func (e *Editor) trailRows() (above, below map[int][]NoteLine) {
 	rows := map[int][]NoteLine{}
+	above = map[int][]NoteLine{}
 	var steps []*Step
 	if e.trail != nil {
 		steps = e.trail.Steps
@@ -119,19 +134,29 @@ func (e *Editor) TrailRows() map[int][]NoteLine {
 		if s.Verdict != "" {
 			note += " · " + e.trail.word(s.Verdict)
 		}
+		head := rows
+		if s.Lines > 0 {
+			head = above
+		}
 		for _, t := range labeledLines(fmt.Sprintf("%d.", s.N), note, e.TextWidth()) {
-			rows[l] = append(rows[l], NoteLine{Note: true, Text: t})
+			head[l] = append(head[l], NoteLine{Note: true, Text: t})
 		}
 		for _, r := range s.Removed {
-			rows[l] = append(rows[l], NoteLine{Removed: true, Text: r})
+			head[l] = append(head[l], NoteLine{Removed: true, Text: r})
 		}
-		rows[l] = append(rows[l], threadLines(s.Thread, e.TextWidth())...)
+		if th := threadLines(s.Thread, e.TextWidth()); len(th) > 0 {
+			last := l + max(s.Lines, 1) - 1
+			rows[last] = append(rows[last], th...)
+		}
 	}
 	e.draftRows(rows)
 	if len(rows) == 0 {
-		return nil
+		rows = nil
 	}
-	return rows
+	if len(above) == 0 {
+		above = nil
+	}
+	return above, rows
 }
 
 func (e *Editor) openTrailPicker() {

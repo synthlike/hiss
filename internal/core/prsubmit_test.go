@@ -93,9 +93,12 @@ func TestPRAgentDraftsWaitForAccept(t *testing.T) {
 	if e.Toast.Title != "claude-code drafted a PR comment" {
 		t.Errorf("toast %+v", e.Toast)
 	}
-	// Under the review step's own rows on that line.
-	if rows := e.TrailRows()[1]; len(rows) != 3 || !rows[2].GitHub || rows[2].Text != "github draft (1-2, by claude-code, pending, :gca accepts): why shout?" {
+	// Under the line, with the review step's own rows above it.
+	if rows := e.TrailRows()[1]; len(rows) != 1 || !rows[0].GitHub || rows[0].Text != "github draft (1-2, by claude-code, pending, :gca accepts): why shout?" {
 		t.Errorf("rows %+v", rows)
+	}
+	if rows := e.TrailAbove()[1]; len(rows) != 2 || !rows[0].Note {
+		t.Errorf("rows above %+v", rows)
 	}
 	if d := readDrafts(t, e); len(d.Comments) != 1 || !d.Comments[0].Pending {
 		t.Errorf("kept %+v", d)

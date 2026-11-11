@@ -248,8 +248,8 @@ func (e *Editor) prevRune(off int) int {
 	return off - n
 }
 
-// lineRows returns the rows drawn above each line (hunk rationales and a
-// tweaked hunk's old lines) and a func counting every row drawn for a line,
+// lineRows returns the rows drawn above each line (hunk rationales, a
+// tweaked hunk's old lines, a review hunk's note and old lines) and a func counting every row drawn for a line,
 // including its wrapped rows and the pending hunks and trail notes below it.
 func (e *Editor) lineRows() (above map[int]int, block func(int) int) {
 	above = map[int]int{}
@@ -258,7 +258,11 @@ func (e *Editor) lineRows() (above map[int]int, block func(int) int) {
 		above[h.First] += len(h.Above) + e.wrapRows(h.Removed)
 		extra[h.Last] += e.wrapRows(h.Added) + len(h.Notes)
 	}
-	for l, rows := range e.TrailRows() {
+	trailAbove, trailBelow := e.trailRows()
+	for l, rows := range trailAbove {
+		above[l] += len(rows)
+	}
+	for l, rows := range trailBelow {
 		extra[l] += len(rows)
 	}
 	return above, func(l int) int { return above[l] + len(e.lineWrap(l)) + extra[l] }

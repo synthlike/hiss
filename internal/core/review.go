@@ -16,8 +16,8 @@ import (
 // A review walks a change that has already landed, as a trail with a step for
 // each hunk: uncommitted changes, else the last commit, or a revision or range.
 // An agent sends one with show_review, naming the files and adding notes, or
-// the user starts one with :review. A step sits on the new text, with the
-// lines it replaced below. Accepting a hunk leaves it; rejecting one puts the
+// the user starts one with :review. A step sits on the new text, drawn as
+// added, with its note and the lines it replaced above, like a tweaked hunk. Accepting a hunk leaves it; rejecting one puts the
 // old text back in the working tree, whatever the change was, and tells the
 // agent at once. Comments reach it the same way. The review finishes when every
 // hunk is decided, or with :rf, and the agent gets a report. In a review of a
@@ -303,7 +303,8 @@ func (e *Editor) review(rev string) {
 	e.Msg = fmt.Sprintf("%s: %s (]s to walk it, + - # on a hunk)%s", t.Title, plural(len(t.Steps), "hunk"), left)
 }
 
-// ShowReview sends the user a review from an agent. It returns the number of
+// ShowReview sends the user a review from an agent and, unless they're busy
+// typing or picking, takes them to its first hunk. It returns the number of
 // hunks and of notes that matched none.
 func (e *Editor) ShowReview(agent, title, rev string, paths []string, notes []StepInput) (int, int, error) {
 	t, _, unmatched, err := e.buildReview(&reviewScope{Agent: agent, Title: title, Rev: rev, Paths: paths, Notes: notes})
@@ -312,7 +313,28 @@ func (e *Editor) ShowReview(agent, title, rev string, paths []string, notes []St
 	}
 	e.setTrail(t)
 	e.notify(agent, fmt.Sprintf("sent a review: %s, %s (]s to walk it)", t.Title, plural(len(t.Steps), "hunk")))
+	if e.idle() {
+		e.goToStep(0)
+		e.scroll()
+	}
 	return len(t.Steps), unmatched, nil
+}
+
+// ReviewLines returns the lines of the visible buffer that undecided review
+// hunks added, drawn as added text.
+func (e *Editor) ReviewLines() map[int]bool {
+	if e.trail == nil || !e.trail.review {
+		return nil
+	}
+	lines := map[int]bool{}
+	for _, s := range e.trail.Steps {
+		if s.Buf == e.Buf {
+			for l := s.Line(); l < s.Line()+s.Lines; l++ {
+				lines[l] = true
+			}
+		}
+	}
+	return lines
 }
 
 // reviewStep returns the review's hunk under the cursor, or nil.
