@@ -19,7 +19,7 @@ func TestTrail(t *testing.T) {
 	e.Hook(HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__show_trail"})
 	if err := e.ShowTrail("claude", "tour", []StepInput{
 		{Path: f.Path, Line: 2, Note: "b matters"},
-		{Path: other, Line: 1, Note: "then g"},
+		{Path: other, Line: 1, Note: "then\n\ng"},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +37,9 @@ func TestTrail(t *testing.T) {
 		t.Errorf("]s: %s line %d msg %q", e.Buf.Name, l, e.Msg)
 	}
 	keys(e, "] s")
+	if e.Msg != "step 2/2: then g" {
+		t.Errorf("a note's paragraphs should join on the message line: %q", e.Msg)
+	}
 	if e.Buf.Path != other {
 		t.Errorf("second ]s went to %s", e.Buf.Name)
 	}

@@ -735,6 +735,11 @@ func drawText(s Screen, x, row, width int, str string, off int, styleAt func(int
 			str, off, x, col = str[1:], off+1, x+n, col+n
 			continue
 		}
+		if control(str[0]) {
+			s.Put(x, row, " ", style)
+			str, off, x, col = str[1:], off+1, x+1, col+1
+			continue
+		}
 		rest, cw := s.Put(x, row, str, style)
 		if len(rest) == len(str) { // nothing consumed; skip a byte to make progress
 			rest = str[1:]
@@ -745,6 +750,12 @@ func drawText(s Screen, x, row, width int, str string, off int, styleAt func(int
 	return x
 }
 
+// control reports whether c, a string's first byte, is a control character,
+// drawn as a blank. tcell joins one to the character after it in a cell and
+// writes both out, so a newline in a note would move the terminal's cursor
+// mid-frame and scatter the rest of the screen.
+func control(c byte) bool { return c < ' ' || c == 0x7f }
+
 func fill(s Screen, x, y, n int, style tcell.Style) {
 	for i := range n {
 		s.Put(x+i, y, " ", style)
@@ -753,6 +764,11 @@ func fill(s Screen, x, y, n int, style tcell.Style) {
 
 func putString(s Screen, x, y int, str string, style tcell.Style) {
 	for str != "" {
+		if control(str[0]) {
+			s.Put(x, y, " ", style)
+			str, x = str[1:], x+1
+			continue
+		}
 		rest, w := s.Put(x, y, str, style)
 		if len(rest) == len(str) {
 			rest = str[1:]

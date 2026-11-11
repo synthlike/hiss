@@ -143,7 +143,7 @@ func (e *Editor) openTrailPicker() {
 	p := &Picker{Title: t.Agent + ": " + t.Title}
 	for i, s := range t.Steps {
 		p.Items = append(p.Items, PickItem{
-			Label: fmt.Sprintf("%d. %s:%d", s.N, e.relName(s.Buf), s.Line()+1), Detail: s.Note,
+			Label: fmt.Sprintf("%d. %s:%d", s.N, e.relName(s.Buf), s.Line()+1), Detail: oneLine(s.Note),
 			Run: func(e *Editor) { e.goToStep(i) },
 		})
 	}
@@ -173,7 +173,7 @@ func (e *Editor) goToStep(i int) {
 	line := s.Line()
 	e.setHead(s.Buf.Text.LineStart(line))
 	e.centerOn(line)
-	e.Msg = fmt.Sprintf("step %d/%d: %s", s.N, len(t.Steps), s.Note)
+	e.Msg = fmt.Sprintf("step %d/%d: %s", s.N, len(t.Steps), oneLine(s.Note))
 	switch {
 	case !t.review || t.finished || s.Verdict != "":
 	case t.pr:
@@ -182,6 +182,10 @@ func (e *Editor) goToStep(i int) {
 		e.Msg += " (+ accept · - reject · # comment)"
 	}
 }
+
+// oneLine joins a note's lines and paragraphs, for places with room for one
+// line (the message area wraps it, up to its few rows).
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // centerOn scrolls so that line, with the rows drawn around it, sits in the
 // middle of the screen, or as near as the start of the file allows.
