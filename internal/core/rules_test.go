@@ -50,15 +50,18 @@ input = file
 
 func TestParseRulesErrors(t *testing.T) {
 	cases := map[string]string{
-		"match = *.sql\n":                         ".hissrun:1: match before the first [name]",
-		"[a]\nmatch = *.sql\n":                    ".hissrun:1: [a] has no cmd",
-		"[a]\ncmd = x\n[b]\n":                     ".hissrun:1: [a] has no match",
-		"[a]\nmatch *.sql\n":                      ".hissrun:2: want [name] or key = value",
-		"[a]\nmatch = *.sql\ncmd = x\nfind = (\n": ".hissrun:4: find: error parsing regexp: missing closing ): `(`",
-		"[a]\ninput = all\n":                      ".hissrun:2: input is paragraph or file, not \"all\"",
-		"[a]\nshare = yes\n":                      ".hissrun:2: share is true or false, not \"yes\"",
-		"[a]\nmatch = [\n":                        ".hissrun:2: match \"[\": syntax error in pattern",
-		"[a]\nrun = x\n":                          ".hissrun:2: unknown key \"run\" (match, cmd, find, input, share, env)",
+		"match = *.sql\n":                                 ".hissrun:1: match before the first [name]",
+		"[a]\nmatch = *.sql\n":                            ".hissrun:1: [a] has no cmd",
+		"[a]\ncmd = x\n[b]\n":                             ".hissrun:1: [a] has no match",
+		"[a]\nmatch *.sql\n":                              ".hissrun:2: want [name] or key = value",
+		"[a]\nmatch = *.sql\ncmd = x\nfind = (\n":         ".hissrun:4: find: error parsing regexp: missing closing ): `(`",
+		"[a]\ninput = all\n":                              ".hissrun:2: input is paragraph or file, not \"all\"",
+		"[a]\nshare = yes\n":                              ".hissrun:2: share is true or false, not \"yes\"",
+		"[a]\nmatch = [\n":                                ".hissrun:2: match \"[\": syntax error in pattern",
+		"[a]\nrun = x\n":                                  ".hissrun:2: unknown key \"run\" (match, cmd, find, line, input, output, share, env)",
+		"[a]\noutput = file\n":                            ".hissrun:2: output is out or below, not \"file\"",
+		"[a]\nline = (\n":                                 ".hissrun:2: line: error parsing regexp: missing closing ): `(`",
+		"[a]\nmatch = *.x\ncmd = x\nline = a\nfind = b\n": ".hissrun:1: [a] has both line and find; line sends the line itself",
 	}
 	for src, want := range cases {
 		if _, err := parseRules(src); err == nil || err.Error() != want {
@@ -139,6 +142,72 @@ func TestRuleParagraph(t *testing.T) {
 	keys(e, "enter")
 	if e.Msg != "no paragraph under the cursor" || e.runs.going != nil {
 		t.Errorf("blank line: msg %q", e.Msg)
+	}
+}
+
+// lineRules fill a file with items (output = below) and run on one item.
+const lineRules = `[load]
+match  = *.w
+line   = ^load
+cmd    = sed 's/^load //' | sh
+output = below
+
+[act]
+match = *.w
+line  = ^item
+cmd   = tr a-z A-Z
+`
+
+func TestRuleLineAndOutputBelow(t *testing.T) {
+	e, ch := rulesEditor(t, "inbox.w", "load printf 'item %s\\n' one two\nold item\n\nkeep\n")
+	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte(lineRules), 0o600)
+
+	keys(e, "enter") // on the load line
+	if e.runs.going == nil {
+		t.Fatalf("started nothing: %q", e.Msg)
+	}
+	if e.runs.panel {
+		t.Error("output = below shouldn't open the panel")
+	}
+	pump(t, e, ch, finished(e))
+	want := "load printf 'item %s\\n' one two\nitem one\nitem two\n\nkeep\n"
+	if got := e.Buf.Text.String(); got != want {
+		t.Fatalf("buffer:\n%s\nwant:\n%s", got, want)
+	}
+	if got, _ := os.ReadFile(e.Buf.Path); string(got) != want || e.Buf.Dirty() {
+		t.Errorf("saved %q, dirty %v", got, e.Buf.Dirty())
+	}
+	keys(e, "u")
+	if got := e.Buf.Text.String(); !strings.Contains(got, "old item") {
+		t.Errorf("undo: %q", got)
+	}
+	keys(e, "U")
+
+	gotoText(t, e, "item two")
+	if got := runOutput(t, e, ch, "enter"); got != "ITEM TWO" { // that line only
+		t.Errorf("act: %q", got)
+	}
+	gotoText(t, e, "keep")
+	keys(e, "enter")
+	if e.runs.going != nil || e.Msg != "no rule in "+rulesFile+" runs this line" {
+		t.Errorf("keep: msg %q", e.Msg)
+	}
+}
+
+func TestRuleOutputBelowAtEnd(t *testing.T) {
+	e, ch := rulesEditor(t, "end.w", "load echo item") // no newline, nothing below
+	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte(lineRules), 0o600)
+	keys(e, "enter")
+	pump(t, e, ch, finished(e))
+	if got := e.Buf.Text.String(); got != "load echo item\nitem\n" {
+		t.Errorf("buffer %q", got)
+	}
+
+	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte(strings.Replace(lineRules, "| sh", "| sh; exit 3", 1)), 0o600)
+	keys(e, "g g enter")
+	pump(t, e, ch, finished(e))
+	if got := e.Buf.Text.String(); got != "load echo item\nitem\n" || !strings.Contains(e.Msg, "the file is as it was") {
+		t.Errorf("failed run: buffer %q, msg %q", got, e.Msg)
 	}
 }
 
