@@ -69,6 +69,10 @@ and running tests, queries and requests.
   on disk (on focus, or when you switch to them). If a file with unsaved edits
   changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` brings your
   version back).
+- **Close what you're done with.** `:bc` (`:buffer-close`) closes the file on
+  screen unless it has unsaved changes, pending hunks or trail steps. Files
+  Claude opened that you never looked at close on their own once more than ten
+  pile up.
 - **Point at code.** Select something in hiss, then ask Claude about "this"
   ("what does this do?"): it can read your selection.
 

@@ -281,7 +281,7 @@ func readBuffer(ed *core.Editor, _ string, in ReadBufferIn) (ReadBufferOut, erro
 	b := ed.Find(path)
 	if b == nil {
 		var err error
-		if b, err = core.Open(path); err != nil {
+		if b, err = ed.Load(path); err != nil {
 			return ReadBufferOut{}, err
 		}
 		if b.Text.Len() == 0 {

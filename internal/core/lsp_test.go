@@ -53,6 +53,10 @@ func (f *fakeServer) Symbols(string, time.Duration) ([]lsp.Symbol, error) { retu
 
 func (f *fakeServer) UTF8() bool { return true }
 
+func (f *fakeServer) Close(path string) {
+	f.sent = append(f.sent, sent{"close", 0, path})
+}
+
 func (f *fakeServer) Err() error { return nil }
 
 // fakeLSP makes the editor start f for every language, and runs posted work

@@ -82,6 +82,7 @@ func Run(ed *core.Editor, scr tcell.Screen, reqs <-chan func(*core.Editor)) {
 			// dock icon and marks the tab with 🔔 until it is focused again.
 			scr.Beep()
 		}
+		ed.CloseIdle()
 		ed.SyncLSP()
 		ed.UpdateRelated()
 		scr.Clear()
