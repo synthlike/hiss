@@ -13,8 +13,9 @@ import (
 )
 
 // setupSettings returns the project settings for Claude Code: hooks that
-// report agent state to hiss, permission for hiss's tools, and a ban on direct
-// file edits. exe is how the hooks run hiss.
+// report agent state to hiss and permission for hiss's tools. Claude keeps its
+// own Edit and Write tools, so it works as usual when hiss isn't open. exe is
+// how the hooks run hiss.
 func setupSettings() (settings map[string]any, exe string, err error) {
 	if exe, err = os.Executable(); err != nil {
 		return nil, "", err
@@ -40,7 +41,6 @@ func setupSettings() (settings map[string]any, exe string, err error) {
 	settings = map[string]any{
 		"permissions": map[string]any{
 			"allow": []any{"mcp__hiss"},
-			"deny":  []any{"Edit", "Write", "NotebookEdit"},
 		},
 		"hooks": map[string]any{
 			"SessionStart": group("", true),
@@ -139,15 +139,13 @@ func mergeSettings(cur, hiss map[string]any) error {
 	if err != nil {
 		return err
 	}
-	for _, key := range []string{"allow", "deny"} {
-		list, _ := perms[key].([]any)
-		for _, p := range hiss["permissions"].(map[string]any)[key].([]any) {
-			if !slices.Contains(list, p) {
-				list = append(list, p)
-			}
+	allow, _ := perms["allow"].([]any)
+	for _, p := range hiss["permissions"].(map[string]any)["allow"].([]any) {
+		if !slices.Contains(allow, p) {
+			allow = append(allow, p)
 		}
-		perms[key] = list
 	}
+	perms["allow"] = allow
 	hooks, err := object(cur, "hooks")
 	if err != nil {
 		return err

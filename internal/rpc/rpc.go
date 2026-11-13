@@ -27,7 +27,9 @@ type Response struct {
 }
 
 // ErrNotRunning means no editor is listening for the project.
-var ErrNotRunning = errors.New("hiss is not running for this project")
+// The text is for agents, which see it as a tool error.
+var ErrNotRunning = errors.New("hiss is not open in this project; work as usual with your own tools " +
+	"and don't call hiss's tools again unless the user says it's open")
 
 // Root returns the project root for dir: the nearest ancestor with a .git entry,
 // or dir itself.

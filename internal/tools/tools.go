@@ -17,14 +17,19 @@ import (
 )
 
 // Instructions are sent to MCP clients when they connect.
-const Instructions = `hiss is the user's text editor. Your edits apply and save right away; you ask for
-the user's review when they should look at something.
+const Instructions = `hiss is the user's text editor, when they have it open. These tools only work
+while it is; a call fails with "hiss is not open" when it isn't.
 
-- Do not change files with Edit, Write or shell commands. Use propose_edit
-  (same rules as Edit: old_string must match exactly once) or, for new files
-  and full rewrites, write_file.
-- Read files with read_buffer: open buffers may have unsaved changes. Pass the
-  version it returns as base_version.
+- hiss is optional. If it isn't open, work as usual with your own tools and
+  don't call hiss's tools again unless the user says it's open. Never wait for
+  it or ask the user to start it.
+- While hiss is open (a call succeeds, or you're told on a prompt), edit
+  through it rather than with Edit, Write or shell commands, so the user sees
+  your changes and can undo them: propose_edit (same rules as Edit:
+  old_string must match exactly once) or, for new files and full rewrites,
+  write_file. Edits apply and save right away unless you set review.
+- Read files with read_buffer while hiss is open: open buffers may have
+  unsaved changes. Pass the version it returns as base_version.
 - Set review on an edit when the user should look before it lands, and say
   what you want them to look at in rationale: auth, money or other security
   sensitive code; deletions, migrations and anything hard to undo; public
@@ -181,22 +186,32 @@ var hook = tool{
 			out.Comments = commentInfos(ed.SessionComments(ev.SessionID))
 			out.Run = runInfo(ed.TakeRun(ev.SessionID))
 		}
+		out.Open = ev.Event == "UserPromptSubmit" && ed.Greet(ev.SessionID)
 		return out, nil
 	},
 }
 
-// HookOut is the editor's answer to a hook event: new comments, and a run
-// the user shared, that the hook should hand to the agent right away.
+// HookOut is the editor's answer to a hook event: new comments, a run the
+// user shared, and whether to say hiss is open, that the hook should hand to
+// the agent right away.
 type HookOut struct {
 	Comments []CommentInfo `json:"comments,omitempty"`
 	Run      *RunInfo      `json:"run,omitempty"`
+	Open     bool          `json:"open,omitempty"`
 }
+
+// OpenText tells an agent hiss is open, so it uses hiss's tools this session.
+const OpenText = "hiss is open in this project: edit through it (propose_edit, write_file), " +
+	"set review on changes that matter, and use show_trail, show_review and ask as its instructions say.\n"
 
 // Text is what the hook tells the agent, or "".
 func (o HookOut) Text() string {
 	var s string
+	if o.Open {
+		s = OpenText
+	}
 	if len(o.Comments) > 0 {
-		s = CommentsText(o.Comments)
+		s += CommentsText(o.Comments)
 	}
 	if o.Run != nil {
 		s += RunText(o.Run)

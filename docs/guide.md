@@ -5,6 +5,11 @@ and running tests, queries and requests.
 
 ## Working with Claude
 
+hiss is optional. Claude is told on its first prompt with hiss open, and from
+then on edits through it. When hiss isn't open, Claude works as usual with its
+own tools; changes it makes that way while hiss is open are reread into clean
+buffers.
+
 - **Ask for a change.** Routine edits apply and save right away, with a faint
   mark in the gutter. `space g` lists what agents changed, newest first, and
   `:cc` clears the marks. `:su [reason]` undoes a turn's applied changes, the

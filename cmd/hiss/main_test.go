@@ -106,8 +106,8 @@ func TestSetupIsValidSettings(t *testing.T) {
 			t.Errorf("%s must be synchronous to deliver comments: %+v", ev, h)
 		}
 	}
-	if len(s.Hooks) != 7 || len(s.Permissions.Deny) != 3 {
-		t.Errorf("hooks=%d deny=%v", len(s.Hooks), s.Permissions.Deny)
+	if len(s.Hooks) != 7 || len(s.Permissions.Deny) != 0 {
+		t.Errorf("hooks=%d deny=%v: Claude keeps its own tools for when hiss is closed", len(s.Hooks), s.Permissions.Deny)
 	}
 }
 
