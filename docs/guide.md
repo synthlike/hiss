@@ -111,7 +111,14 @@ the others keep them in memory only.
   declaration. `mm` goes to the matching bracket.
 - `/` searches as you type, `n` / `N` repeat, `*` searches for the selection.
 - `:<line>` goes to a line; `C-o` / `C-i` jump back and forward.
-- `:` shows the commands as you type; `tab` completes them.
+- `:` shows the commands as you type; `tab` completes them. For a path
+  (`:e`, `:w`, `:rl`, `:tl`, …) the hints list the project's files matching
+  what you've typed, fuzzily; a path starting with `/`, `~/`, `./` or `../`
+  lists that directory instead. `tab` / `↓` put the next one on the line,
+  `S-tab` / `↑` the previous; `:env` completes environment names the same way.
+- `gf` opens the file named under the cursor, or by the selection, at its
+  `:line:col` if it has one, trying the buffer's directory, then the project
+  root. `C-o` comes back.
 - Lines are numbered, and long lines wrap at the edge of the window, proposed
   ones too; `j` / `k` still move by line.
 - `:note <text>` (`:n`) adds a line to `.hiss/notes.md` with the date, the

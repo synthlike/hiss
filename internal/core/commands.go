@@ -114,6 +114,11 @@ func (e *Editor) CommandHints() *Menu {
 			continue
 		}
 		key := strings.TrimSpace(strings.Join(c.names, " / ") + " " + c.args)
+		if inArgs {
+			if hints := e.argHints(key); hints != nil {
+				return hints
+			}
+		}
 		m.Items = append(m.Items, MenuItem{Key: key, Desc: c.desc})
 	}
 	if len(m.Items) == 0 {

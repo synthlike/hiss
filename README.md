@@ -183,6 +183,7 @@ previous branch.
 | --- | --- |
 | `]s` / `[s` | next / previous trail step |
 | `enter` | run what's under the cursor |
+| `gd` / `gf` | go to definition / file under the cursor |
 | `]h` / `[h` | next / previous pending hunk |
 | `+` / `-` / `#` | accept / reject / comment |
 | `space f` `b` `h` `t` `r` | pick a file, buffer, hunk, trail step or saved run |

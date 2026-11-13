@@ -729,9 +729,13 @@ func drawMenu(s Screen, w, bottom int, m *core.Menu, left bool) {
 		if y+1+i >= bottom {
 			break
 		}
-		fill(s, x, y+1+i, width, styleMenu)
-		putString(s, x+1, y+1+i, it.Key, styleMenuKey)
-		putString(s, x+3+keyWidth, y+1+i, it.Desc, styleMenu)
+		st, key := styleMenu, styleMenuKey
+		if i+1 == m.Current {
+			st, key = styleSel, styleSel.Bold(true)
+		}
+		fill(s, x, y+1+i, width, st)
+		putString(s, x+1, y+1+i, it.Key, key)
+		putString(s, x+3+keyWidth, y+1+i, it.Desc, st)
 	}
 }
 
