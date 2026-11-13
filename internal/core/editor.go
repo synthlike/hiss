@@ -84,6 +84,7 @@ type Editor struct {
 	proposals map[int]*Proposal
 	nextID    int
 	sessions  map[string]*Session
+	started   time.Time        // when the editor started, to pair new sessions with the newest hiss
 	caller    string           // session ID of the current or latest hiss tool call
 	now       func() time.Time // replaced in tests
 	notices   []Toast          // raised since the UI last took them
@@ -106,7 +107,7 @@ type Editor struct {
 func New(b *Buffer) *Editor {
 	b.shown = true
 	return &Editor{Bufs: []*Buffer{b}, Buf: b, goal: -1, proposals: map[int]*Proposal{},
-		sessions: map[string]*Session{}, now: time.Now}
+		sessions: map[string]*Session{}, now: time.Now, started: time.Now()}
 }
 
 // Resize records the text area height and keeps the cursor visible.

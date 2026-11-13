@@ -10,6 +10,12 @@ then on edits through it. When hiss isn't open, Claude works as usual with its
 own tools; changes it makes that way while hiss is open are reread into clean
 buffers.
 
+Several hiss can be open in one project, one for each Claude session. A session
+stays with the hiss that first heard from it. A new one pairs with the newest
+hiss that has no session yet, or else shares the oldest, so open the hiss before
+starting its Claude. The first hiss keeps pending proposals across restarts;
+the others keep them in memory only.
+
 - **Ask for a change.** Routine edits apply and save right away, with a faint
   mark in the gutter. `space g` lists what agents changed, newest first, and
   `:cc` clears the marks. `:su [reason]` undoes a turn's applied changes, the

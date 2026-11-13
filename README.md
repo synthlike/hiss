@@ -42,7 +42,10 @@ prompt with hiss open, it's told to edit through hiss; with hiss closed, the
 hooks stay silent and hiss's tools say it isn't open.
 
 Then run `hiss` in your project and Claude Code next to it, in either order, or
-just Claude Code.
+just Claude Code. For a second Claude session in the same project, open another
+hiss first, then start Claude: each new session pairs with the newest hiss that
+doesn't have one yet. Only the first hiss keeps pending proposals across
+restarts.
 
 ## In action
 

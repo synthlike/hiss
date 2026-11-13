@@ -53,3 +53,21 @@ func TestHookRereadsFilesClaudeEditsItself(t *testing.T) {
 		t.Errorf("buffer = %q after Claude's own Edit, want the file reread", got)
 	}
 }
+
+func TestRouteKnowsSessionsFromHooks(t *testing.T) {
+	ed := core.New(core.Scratch())
+	route := func() (r rpc.Route) {
+		res := Exec(ed, rpc.Request{Tool: rpc.RouteTool, Args: json.RawMessage(`{"session":"s1"}`)})
+		if err := json.Unmarshal(res.Result, &r); err != nil {
+			t.Fatalf("%s (%s): %v", res.Result, res.Error, err)
+		}
+		return r
+	}
+	if r := route(); r.Knows || !r.Empty || r.Started.IsZero() {
+		t.Errorf("fresh editor: %+v", r)
+	}
+	Exec(ed, rpc.Request{Tool: "hook", Args: json.RawMessage(`{"session_id":"s1","hook_event_name":"SessionStart"}`)})
+	if r := route(); !r.Knows || r.Empty {
+		t.Errorf("after the session's first hook: %+v", r)
+	}
+}
