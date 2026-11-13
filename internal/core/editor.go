@@ -37,9 +37,10 @@ type Selection struct{ Anchor, Head int }
 
 // Menu is a prefix key's table of follow-up keys, shown as hints while open.
 type Menu struct {
-	Title string
-	Items []MenuItem
-	Else  func(e *Editor, key string) // for any other key; nil to just close
+	Title   string
+	Items   []MenuItem
+	Current int                         // 1 + the index of the highlighted item, or 0
+	Else    func(e *Editor, key string) // for any other key; nil to just close
 }
 
 type MenuItem struct {
@@ -84,6 +85,8 @@ type Editor struct {
 	proposals map[int]*Proposal
 	nextID    int
 	sessions  map[string]*Session
+	compl     *completion      // the : line's argument completion, while stepping through it
+	cmdFiles  []string         // the project's files, listed once per : line for completion
 	started   time.Time        // when the editor started, to pair new sessions with the newest hiss
 	caller    string           // session ID of the current or latest hiss tool call
 	now       func() time.Time // replaced in tests
@@ -207,7 +210,7 @@ var normalKeys = map[string]func(*Editor){
 	"]":     func(e *Editor) { e.Menu = &nextMenu },
 	"[":     func(e *Editor) { e.Menu = &prevMenu },
 	"space": func(e *Editor) { e.Menu = &spaceMenu },
-	":":     func(e *Editor) { e.Mode, e.Cmd = Command, "" },
+	":":     func(e *Editor) { e.Mode, e.Cmd, e.compl, e.cmdFiles = Command, "", nil, nil },
 
 	"enter": (*Editor).runAtCursor,
 	"C-c":   (*Editor).cancelRun,
@@ -220,6 +223,7 @@ var gotoMenu = Menu{Title: "goto", Items: []MenuItem{
 	{"l", "line end", func(e *Editor) { e.setHead(e.Buf.Text.LineEnd(e.line())) }},
 	{"s", "first non-blank", func(e *Editor) { e.setHead(e.firstNonBlank(e.line())) }},
 	{"d", "definition", (*Editor).gotoDefinition},
+	{"f", "file under the cursor", (*Editor).gotoFile},
 	{"r", "references", (*Editor).findReferences},
 }}
 
@@ -299,6 +303,11 @@ func (e *Editor) insertKey(k string) {
 
 func (e *Editor) commandKey(k string) {
 	switch k {
+	case "tab", "down", "backtab", "up":
+	default:
+		e.compl = nil // the line changes; candidates follow it again
+	}
+	switch k {
 	case "esc", "C-c":
 		e.Mode = Normal
 	case "enter":
@@ -313,8 +322,12 @@ func (e *Editor) commandKey(k string) {
 		e.Cmd = e.Cmd[:len(e.Cmd)-n]
 	case "space":
 		e.Cmd += " "
-	case "tab":
-		e.completeCommand()
+	case "tab", "down":
+		if !e.stepCompletion(1) && k == "tab" {
+			e.completeCommand()
+		}
+	case "backtab", "up":
+		e.stepCompletion(-1)
 	default:
 		if utf8.RuneCountInString(k) == 1 {
 			e.Cmd += k
