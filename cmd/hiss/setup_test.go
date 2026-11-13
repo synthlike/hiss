@@ -18,7 +18,7 @@ func TestSetupWriteMerges(t *testing.T) {
 	}
 	mine := `{
   "model": "opus",
-  "permissions": {"allow": ["Bash(go test:*)", "mcp__hiss"]},
+  "permissions": {"allow": ["Bash(go test:*)", "mcp__hiss"], "deny": ["Bash(rm:*)"]},
   "hooks": {"Stop": [
     {"hooks": [{"type": "command", "command": "say done && true"}]},
     {"hooks": [{"type": "command", "command": "/old/place/hiss hook"}]}
@@ -44,7 +44,8 @@ func TestSetupWriteMerges(t *testing.T) {
 	if s.Model != "opus" {
 		t.Errorf("other settings lost: %s", got)
 	}
-	if !slices.Equal(s.Permissions.Allow, []string{"Bash(go test:*)", "mcp__hiss"}) || len(s.Permissions.Deny) != 3 {
+	if !slices.Equal(s.Permissions.Allow, []string{"Bash(go test:*)", "mcp__hiss"}) ||
+		!slices.Equal(s.Permissions.Deny, []string{"Bash(rm:*)"}) {
 		t.Errorf("permissions = %+v", s.Permissions)
 	}
 	stop := s.Hooks["Stop"]

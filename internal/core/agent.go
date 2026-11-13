@@ -1,6 +1,7 @@
 package core
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ type Session struct {
 	awaiting time.Time   // last await_review poll
 	watcher  string      // background comment watcher started when the session stopped
 	watched  []*Proposal // pending when the watcher registered; it reports once all are reviewed
+	greeted  bool        // told on a prompt that hiss is open
 }
 
 // Awaiting reports whether the session is blocked in await_review.
@@ -40,7 +42,14 @@ type HookEvent struct {
 	NotificationType string `json:"notification_type"`
 	Message          string `json:"message"`
 	ToolName         string `json:"tool_name"`
+	ToolInput        struct {
+		FilePath string `json:"file_path"`
+	} `json:"tool_input"`
 }
+
+// ownEdits are Claude Code's own file tools. Agents use them when hiss is
+// closed, and sometimes when it's open; hiss rereads what they change.
+var ownEdits = []string{"Edit", "MultiEdit", "Write"}
 
 // Hook updates agent state from a hook event.
 func (e *Editor) Hook(ev HookEvent) {
@@ -69,6 +78,11 @@ func (e *Editor) Hook(ev HookEvent) {
 		}
 	case "PostToolUse":
 		s.State, s.Note = Working, ""
+		if p := ev.ToolInput.FilePath; p != "" && slices.Contains(ownEdits, ev.ToolName) {
+			if b := e.Find(filepath.Clean(p)); b != nil {
+				e.refresh(b)
+			}
+		}
 	case "Notification":
 		switch ev.NotificationType {
 		case "idle_prompt":
@@ -81,6 +95,18 @@ func (e *Editor) Hook(ev HookEvent) {
 	case "Stop":
 		s.State, s.Note = Idle, ""
 	}
+}
+
+// Greet reports whether session id should be told hiss is open: once per
+// session for each run of hiss, on a prompt, so an agent that started while
+// hiss was closed learns it can use it now.
+func (e *Editor) Greet(id string) bool {
+	s := e.sessions[id]
+	if s == nil || s.greeted {
+		return false
+	}
+	s.greeted = true
+	return true
 }
 
 // Sessions returns live sessions, most recently active first.
