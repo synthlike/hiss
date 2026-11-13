@@ -1,30 +1,45 @@
 package core
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // maxHints caps how many completions the hint box lists at once.
 const maxHints = 10
+
+// candidate is one completion for an argument: what goes on the line, and
+// what the hint box says about it.
+type candidate struct{ Value, Desc string }
+
+// values makes candidates of plain values.
+func values(vs []string) []candidate {
+	out := make([]candidate, len(vs))
+	for i, v := range vs {
+		out[i] = candidate{Value: v}
+	}
+	return out
+}
 
 // completion is the : line's argument completion while tab or the arrows
 // step through it: the candidates for what was typed, frozen so stepping
 // doesn't refilter them, and the one now on the line.
 type completion struct {
 	prefix string // the command line before the argument
-	items  []string
+	items  []candidate
 	sel    int
 }
 
 // argCompletions returns the command line before the argument and the
 // candidates for the argument being typed, or nil when the command takes
 // none or nothing matches.
-func (e *Editor) argCompletions() (string, []string) {
+func (e *Editor) argCompletions() (string, []candidate) {
 	line := strings.TrimLeft(e.Cmd, " ")
 	name, arg, inArgs := strings.Cut(line, " ")
 	if !inArgs {
@@ -37,9 +52,18 @@ func (e *Editor) argCompletions() (string, []string) {
 	arg = strings.TrimLeft(arg, " ")
 	switch {
 	case strings.Contains(c.args, "path"):
-		return name + " ", e.completePath(arg)
+		return name + " ", values(e.completePath(arg))
 	case c.names[0] == "env":
-		return name + " ", e.completeEnv(arg)
+		return name + " ", values(e.completeEnv(arg))
+	case c.names[0] == "rv":
+		// In a range, complete its end.
+		before := ""
+		if i := strings.LastIndex(arg, ".."); i >= 0 {
+			before, arg = arg[:i+2], arg[i+2:]
+		}
+		return name + " " + before, e.completeRev(arg)
+	case c.names[0] == "pr":
+		return name + " ", e.completePR(arg)
 	}
 	return "", nil
 }
@@ -59,20 +83,23 @@ func (e *Editor) stepCompletion(dir int) bool {
 	}
 	c := e.compl
 	c.sel = (c.sel + dir + len(c.items)) % len(c.items)
-	e.Cmd = c.prefix + c.items[c.sel]
+	e.Cmd = c.prefix + c.items[c.sel].Value
 	return true
 }
 
 // argHints is the hint box for the argument being typed: its candidates,
 // with the one on the line highlighted.
 func (e *Editor) argHints(title string) *Menu {
-	items, sel := []string(nil), -1
+	items, sel := []candidate(nil), -1
 	if e.compl != nil {
 		items, sel = e.compl.items, e.compl.sel
 	} else {
 		_, items = e.argCompletions()
 	}
 	if len(items) == 0 {
+		if note := e.argNote(); note != "" {
+			return &Menu{Title: title, Items: []MenuItem{{Desc: note}}}
+		}
 		return nil
 	}
 	from := 0
@@ -81,7 +108,7 @@ func (e *Editor) argHints(title string) *Menu {
 	}
 	m := &Menu{Title: title}
 	for _, it := range items[from:min(len(items), from+maxHints)] {
-		m.Items = append(m.Items, MenuItem{Key: it})
+		m.Items = append(m.Items, MenuItem{Key: it.Value, Desc: it.Desc})
 	}
 	if sel >= 0 {
 		m.Current = sel - from + 1
@@ -90,6 +117,172 @@ func (e *Editor) argHints(title string) *Menu {
 		m.Items = append(m.Items, MenuItem{Desc: "… " + strconv.Itoa(more) + " more"})
 	}
 	return m
+}
+
+// argNote says why there are no candidates yet, for commands whose
+// candidates come from elsewhere: open PRs while gh lists them.
+func (e *Editor) argNote() string {
+	name, _, _ := strings.Cut(strings.TrimLeft(e.Cmd, " "), " ")
+	if c := findCommand(name); c == nil || c.names[0] != "pr" {
+		return ""
+	}
+	switch {
+	case e.prs.loading:
+		return "listing open PRs…"
+	case e.prs.err != "":
+		return e.prs.err
+	case e.prs.items != nil:
+		return "no matching open PRs"
+	}
+	return ""
+}
+
+// rank keeps the candidates whose value and description match arg fuzzily,
+// best first, in their own order among equals.
+func rank(arg string, cs []candidate) []candidate {
+	type match struct {
+		c     candidate
+		score int
+	}
+	var ms []match
+	for _, c := range cs {
+		if score, ok := fuzzy(arg, c.Value+" "+c.Desc); ok {
+			ms = append(ms, match{c, score})
+		}
+	}
+	slices.SortStableFunc(ms, func(a, b match) int { return a.score - b.score })
+	out := make([]candidate, len(ms))
+	for i, m := range ms {
+		out[i] = m.c
+	}
+	return out
+}
+
+// completeRev lists branches, newest first, then recent commits with their
+// subjects, for :rv. They're listed once per : line.
+func (e *Editor) completeRev(arg string) []candidate {
+	if e.cmdRevs == nil {
+		e.cmdRevs = []candidate{}
+		if out, err := git(e.Root, "for-each-ref", "--sort=-committerdate", "--count=30",
+			"--format=%(refname:short)\t%(subject)", "refs/heads", "refs/remotes"); err == nil {
+			e.cmdRevs = append(e.cmdRevs, tabbed(out)...)
+		}
+		if out, err := git(e.Root, "log", "-30", "--format=%h\t%s"); err == nil {
+			e.cmdRevs = append(e.cmdRevs, tabbed(out)...)
+		}
+	}
+	return rank(arg, e.cmdRevs)
+}
+
+// tabbed parses lines of value, tab, description.
+func tabbed(out string) []candidate {
+	var cs []candidate
+	for l := range strings.Lines(out) {
+		v, d, _ := strings.Cut(strings.TrimRight(l, "\n"), "\t")
+		if v != "" && !strings.HasSuffix(v, "/HEAD") && v != "origin" {
+			cs = append(cs, candidate{v, d})
+		}
+	}
+	return cs
+}
+
+// prList is the open PRs :pr completes, as gh last listed them.
+type prList struct {
+	at      time.Time
+	items   []candidate
+	loading bool
+	err     string
+}
+
+// prListFor is how long a PR list is used before gh is asked again.
+const prListFor = 2 * time.Minute
+
+// listPRs asks gh for the repository's open PRs. Tests replace it.
+var listPRs = func(root string) ([]candidate, error) {
+	out, err := runTool(root, "gh", "pr", "list", "--limit", "50", "--json", "number,title,author")
+	if err != nil {
+		return nil, err
+	}
+	var prs []struct {
+		Number int
+		Title  string
+		Author struct{ Login string }
+	}
+	if err := json.Unmarshal([]byte(out), &prs); err != nil {
+		return nil, err
+	}
+	cs := []candidate{}
+	for _, p := range prs {
+		cs = append(cs, candidate{strconv.Itoa(p.Number), p.Title + " (" + p.Author.Login + ")"})
+	}
+	return cs, nil
+}
+
+// completePR lists open PRs for :pr, asking gh in the background when the
+// list is missing or old; the hint box fills in when it answers.
+func (e *Editor) completePR(arg string) []candidate {
+	p := &e.prs
+	if !p.loading && e.now().Sub(p.at) > prListFor {
+		p.loading, p.err = true, ""
+		root := e.Root
+		done := func(e *Editor, cs []candidate, err error) {
+			e.prs = prList{at: e.now(), items: cs}
+			if err != nil {
+				e.prs.err = "gh: " + err.Error()
+			}
+		}
+		if e.Post == nil {
+			cs, err := listPRs(root)
+			done(e, cs, err)
+		} else {
+			go func() {
+				cs, err := listPRs(root)
+				e.Post(func(e *Editor) { done(e, cs, err) })
+			}()
+		}
+	}
+	return rank(strings.TrimPrefix(arg, "#"), p.items)
+}
+
+// remember adds a command line to the history ↑ brings back.
+func (e *Editor) remember(cmd string) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return
+	}
+	e.cmdHist = append(slices.DeleteFunc(e.cmdHist, func(c string) bool { return c == cmd }), cmd)
+	if len(e.cmdHist) > maxHistory {
+		e.cmdHist = e.cmdHist[len(e.cmdHist)-maxHistory:]
+	}
+}
+
+// maxHistory caps the : line's history.
+const maxHistory = 100
+
+// stepHistory puts an older (dir -1) or newer (dir 1) command line on the :
+// line, among those starting with what was typed before stepping; past the
+// newest, what was typed comes back. It reports whether it moved.
+func (e *Editor) stepHistory(dir int) bool {
+	if e.histAt < 0 {
+		if dir > 0 {
+			return false
+		}
+		e.histAt, e.histTyped = len(e.cmdHist), e.Cmd
+	}
+	for i := e.histAt + dir; i >= 0 && i < len(e.cmdHist); i += dir {
+		if strings.HasPrefix(e.cmdHist[i], e.histTyped) {
+			e.histAt, e.Cmd = i, e.cmdHist[i]
+			return true
+		}
+	}
+	switch {
+	case dir > 0:
+		e.histAt, e.Cmd = -1, e.histTyped
+		return true
+	case e.histAt == len(e.cmdHist):
+		e.histAt = -1 // nothing older matched; the line stays as typed
+	}
+	return false
 }
 
 // completePath lists files for a path argument. A path that starts at / ~

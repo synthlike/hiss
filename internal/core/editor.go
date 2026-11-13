@@ -87,6 +87,11 @@ type Editor struct {
 	sessions  map[string]*Session
 	compl     *completion      // the : line's argument completion, while stepping through it
 	cmdFiles  []string         // the project's files, listed once per : line for completion
+	cmdRevs   []candidate      // branches and commits, listed once per : line for :rv
+	prs       prList           // open PRs for :pr, kept a while
+	cmdHist   []string         // : lines run this session, oldest first
+	histAt    int              // the history entry on the line, or -1
+	histTyped string           // what was typed before stepping through the history
 	started   time.Time        // when the editor started, to pair new sessions with the newest hiss
 	caller    string           // session ID of the current or latest hiss tool call
 	now       func() time.Time // replaced in tests
@@ -110,7 +115,7 @@ type Editor struct {
 func New(b *Buffer) *Editor {
 	b.shown = true
 	return &Editor{Bufs: []*Buffer{b}, Buf: b, goal: -1, proposals: map[int]*Proposal{},
-		sessions: map[string]*Session{}, now: time.Now, started: time.Now()}
+		sessions: map[string]*Session{}, now: time.Now, started: time.Now(), histAt: -1}
 }
 
 // Resize records the text area height and keeps the cursor visible.
@@ -210,7 +215,9 @@ var normalKeys = map[string]func(*Editor){
 	"]":     func(e *Editor) { e.Menu = &nextMenu },
 	"[":     func(e *Editor) { e.Menu = &prevMenu },
 	"space": func(e *Editor) { e.Menu = &spaceMenu },
-	":":     func(e *Editor) { e.Mode, e.Cmd, e.compl, e.cmdFiles = Command, "", nil, nil },
+	":": func(e *Editor) {
+		e.Mode, e.Cmd, e.compl, e.cmdFiles, e.cmdRevs, e.histAt = Command, "", nil, nil, nil, -1
+	},
 
 	"enter": (*Editor).runAtCursor,
 	"C-c":   (*Editor).cancelRun,
@@ -303,15 +310,18 @@ func (e *Editor) insertKey(k string) {
 
 func (e *Editor) commandKey(k string) {
 	switch k {
-	case "tab", "down", "backtab", "up":
+	case "tab", "backtab":
+		e.histAt = -1
+	case "down", "up":
 	default:
-		e.compl = nil // the line changes; candidates follow it again
+		e.compl, e.histAt = nil, -1 // the line changes; candidates follow it again
 	}
 	switch k {
 	case "esc", "C-c":
 		e.Mode = Normal
 	case "enter":
 		e.Mode = Normal
+		e.remember(e.Cmd)
 		e.execute(e.Cmd)
 	case "backspace":
 		if e.Cmd == "" {
@@ -322,12 +332,17 @@ func (e *Editor) commandKey(k string) {
 		e.Cmd = e.Cmd[:len(e.Cmd)-n]
 	case "space":
 		e.Cmd += " "
-	case "tab", "down":
-		if !e.stepCompletion(1) && k == "tab" {
+	case "tab":
+		if !e.stepCompletion(1) {
 			e.completeCommand()
 		}
-	case "backtab", "up":
+	case "backtab":
 		e.stepCompletion(-1)
+	case "up", "down": // the history, unless there's an argument to complete
+		dir := map[string]int{"up": -1, "down": 1}[k]
+		if e.histAt >= 0 || !e.stepCompletion(dir) {
+			e.stepHistory(dir)
+		}
 	default:
 		if utf8.RuneCountInString(k) == 1 {
 			e.Cmd += k

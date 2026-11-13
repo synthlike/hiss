@@ -115,7 +115,12 @@ the others keep them in memory only.
   (`:e`, `:w`, `:rl`, `:tl`, …) the hints list the project's files matching
   what you've typed, fuzzily; a path starting with `/`, `~/`, `./` or `../`
   lists that directory instead. `tab` / `↓` put the next one on the line,
-  `S-tab` / `↑` the previous; `:env` completes environment names the same way.
+  `S-tab` / `↑` the previous. `:env` completes environment names, `:rv`
+  branches and recent commits (also the end of a `a..b` range, and commits by
+  subject), and `:pr` open PRs by number, title or author, as `gh` lists them.
+- `↑` / `↓` on the `:` line step through the commands you ran this session,
+  among those starting with what you've typed; where there's an argument to
+  complete, they complete it instead.
 - `gf` opens the file named under the cursor, or by the selection, at its
   `:line:col` if it has one, trying the buffer's directory, then the project
   root. `C-o` comes back.
