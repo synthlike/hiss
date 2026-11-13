@@ -49,7 +49,7 @@ func runWatch(stdin io.Reader, stderr io.Writer) int {
 	for deadline := time.Now().Add(watchFor); time.Now().Before(deadline); time.Sleep(watchEvery) {
 		args, _ := json.Marshal(map[string]any{"session_id": in.SessionID, "watcher": id, "register": register})
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		raw, err := rpc.Call(ctx, sock, rpc.Request{Tool: "watch_comments", Args: args})
+		raw, err := rpc.Call(ctx, rpc.Pick(ctx, sock, in.SessionID), rpc.Request{Tool: "watch_comments", Args: args})
 		cancel()
 		var out tools.WatchOut
 		if err == nil {

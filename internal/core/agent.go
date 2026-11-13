@@ -97,6 +97,13 @@ func (e *Editor) Hook(ev HookEvent) {
 	}
 }
 
+// Route says how the editor relates to session, so the agent's calls go to
+// the hiss it pairs with: it knows the session, it has none yet, and when it
+// started.
+func (e *Editor) Route(session string) (knows, empty bool, started time.Time) {
+	return e.sessions[session] != nil, len(e.sessions) == 0, e.started
+}
+
 // Greet reports whether session id should be told hiss is open: once per
 // session for each run of hiss, on a prompt, so an agent that started while
 // hiss was closed learns it can use it now.

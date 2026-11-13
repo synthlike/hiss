@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/synthlike/hiss/internal/core"
 	"github.com/synthlike/hiss/internal/rpc"
 	"github.com/synthlike/hiss/internal/tools"
 )
@@ -126,5 +127,32 @@ func TestHookHandsOverRuns(t *testing.T) {
 		"The output ended with:\n    --- FAIL: TestX\n    FAIL\n"
 	if got := out.HookSpecificOutput.AdditionalContext; got != want {
 		t.Errorf("context:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestSecondEditorListensBesideTheFirst(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "hiss-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "p.sock")
+	first, second := core.New(core.Scratch()), core.New(core.Scratch())
+	first.Root, second.Root = t.TempDir(), t.TempDir()
+	ln1, err := listen(sock, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln1.Close()
+	ln2, err := listen(sock, second)
+	if err != nil {
+		t.Fatalf("second hiss: %v", err)
+	}
+	defer ln2.Close()
+	if got := ln2.Addr().String(); got != rpc.ExtraSocketPath(sock) {
+		t.Errorf("second hiss listens on %s, want %s", got, rpc.ExtraSocketPath(sock))
+	}
+	if first.Msg != "" || !strings.Contains(second.Msg, "another hiss") {
+		t.Errorf("messages: first %q, second %q", first.Msg, second.Msg)
 	}
 }

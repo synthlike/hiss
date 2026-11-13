@@ -166,10 +166,26 @@ var all = []tool{
 	askPoll,
 	watchComments,
 	hook,
+	route,
 	define(&mcp.Tool{
 		Name:        "get_selection",
 		Description: "Get the user's cursor and selected text.",
 	}, getSelection),
+}
+
+// route answers rpc.Pick, which chooses the hiss a session's calls go to
+// when several are open in a project; agents can't call it.
+var route = tool{
+	name: rpc.RouteTool,
+	exec: func(ed *core.Editor, _ string, args json.RawMessage) (any, error) {
+		var in struct{ Session string }
+		if err := json.Unmarshal(args, &in); err != nil {
+			return nil, err
+		}
+		var r rpc.Route
+		r.Knows, r.Empty, r.Started = ed.Route(in.Session)
+		return r, nil
+	},
 }
 
 // hook carries Claude Code hook events from `hiss hook`; agents can't call it.

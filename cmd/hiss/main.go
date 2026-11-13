@@ -4,8 +4,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -97,11 +99,10 @@ func runEditor(path string) error {
 	}
 	if sock, err := rpc.SocketPath(ed.Root); err != nil {
 		ed.Msg = "agents disabled: " + err.Error()
-	} else if ln, err := rpc.Listen(sock); err != nil {
+	} else if ln, err := listen(sock, ed); err != nil {
 		ed.Msg = "agents disabled: " + err.Error()
 	} else {
 		defer ln.Close()
-		ed.RestoreProposals() // only the hiss serving the project keeps them
 		go rpc.Serve(ln, func(req rpc.Request) rpc.Response {
 			return onLoop(reqs, done, func(ed *core.Editor) rpc.Response { return tools.Exec(ed, req) })
 		})
@@ -120,6 +121,26 @@ func runEditor(path string) error {
 	defer scr.Fini()
 	ui.Run(ed, scr, reqs)
 	return nil
+}
+
+// listen listens for agents. The first hiss in a project takes its socket and
+// keeps pending proposals across restarts. Another one listens beside it, and
+// serves the agent sessions that start after it opened.
+func listen(sock string, ed *core.Editor) (net.Listener, error) {
+	ln, err := rpc.Listen(sock)
+	if err == nil {
+		ed.RestoreProposals()
+		return ln, nil
+	}
+	if !errors.Is(err, rpc.ErrServing) {
+		return nil, err
+	}
+	ln, err = rpc.Listen(rpc.ExtraSocketPath(sock))
+	if err == nil {
+		ed.Msg = "another hiss has this project: agent sessions started from now on pair with this one " +
+			"(its pending proposals aren't kept across restarts)"
+	}
+	return ln, err
 }
 
 // onLoop runs f on the editor goroutine and returns its result. It gives up
@@ -164,7 +185,7 @@ func runMCP() error {
 		if err != nil {
 			return nil, err
 		}
-		return rpc.Call(ctx, sock, rpc.Request{Agent: agent, Session: session, Tool: tool, Args: raw})
+		return rpc.Call(ctx, rpc.Pick(ctx, sock, session), rpc.Request{Agent: agent, Session: session, Tool: tool, Args: raw})
 	})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -181,8 +202,9 @@ func runHook(stdin io.Reader, stdout io.Writer) {
 		return
 	}
 	var in struct {
-		Cwd   string `json:"cwd"`
-		Event string `json:"hook_event_name"`
+		Cwd       string `json:"cwd"`
+		Event     string `json:"hook_event_name"`
+		SessionID string `json:"session_id"`
 	}
 	if json.Unmarshal(data, &in) != nil {
 		return
@@ -196,7 +218,7 @@ func runHook(stdin io.Reader, stdout io.Writer) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	raw, err := rpc.Call(ctx, sock, rpc.Request{Tool: "hook", Args: data})
+	raw, err := rpc.Call(ctx, rpc.Pick(ctx, sock, in.SessionID), rpc.Request{Tool: "hook", Args: data})
 	var out tools.HookOut
 	if err != nil || json.Unmarshal(raw, &out) != nil || out.Text() == "" {
 		return
