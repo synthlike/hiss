@@ -242,6 +242,15 @@ timeout, such as `PGCONNECT_TIMEOUT=5`, make failures easier to diagnose.
 the request or test process. Hiss doesn't turn variables into headers;
 add `-H "X-Tenant-ID: $TENANT_ID"` when your API requires it.
 
+**Sign or encrypt Hurl requests.** With the `[hurl]` rule from the README,
+growl fills `{{API_URL}}` and friends from the environment, so the source
+script's assignments reach `.hurl` files too. For an API that wants signed or
+encrypted requests, set `GROWL_SIGNER` or `GROWL_ENCRYPT` in that
+environment's script to a command (growl's README describes both, with
+examples); every request run there is then signed or encrypted, and growl's
+output says so on a `# signed by …` or `# encrypted by …` line. Load the
+signing key like any other secret, such as `HMAC_SECRET=$(op read …)`.
+
 **Pin a workflow.** Add `env = dev` to a migrations rule, or create a separate
 rule matching staging-only files and pin it to staging. Pins override `:env`.
 Keep `confirm = true` on staging so those pinned runs still ask first.

@@ -50,6 +50,10 @@ func TestLex(t *testing.T) {
 		{Hurl, "# login\nPOST https://x.io:8080/v1/{{id}}#frag\nAuthorization: Bearer {{token}}\n```json\n{\"n\": 1} # body\n```\nHTTP/1.1 200\n[Asserts]\njsonpath \"$.n\" == 1 # one\nheader \"Etag\" not exists",
 			"comment:# login | keyword:POST | number:{{id}} | number:{{token}} | string:```json | string:{\"n\": 1} # body | string:``` | " +
 				"keyword:HTTP/1.1 | number:200 | heading:[Asserts] | keyword:jsonpath | string:\"$.n\" | number:1 | comment:# one | keyword:header | string:\"Etag\" | keyword:not | keyword:exists"},
+		// Section lines can end with a comment, as in hurl; anything else
+		// after the bracket isn't a section.
+		{Hurl, "[Captures] # for later\n[Asserts]#c\n[Asserts] x\n[A1]\nid: header \"Location\" regex \"/(\\d+)\"",
+			`heading:[Captures] | comment:# for later | heading:[Asserts] | comment:#c | keyword:header | string:"Location" | keyword:regex | string:"/(\d+)"`},
 	}
 	for _, c := range cases {
 		if got := marks(c.src, c.lang.Lex([]byte(c.src))); got != c.want {

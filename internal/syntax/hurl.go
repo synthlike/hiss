@@ -33,8 +33,12 @@ func lexHurl(src []byte) []Span {
 		case bytes.HasPrefix(line, hurlFence):
 			out = append(out, Span{ind, end, String})
 			fenced = !bytes.Contains(line[3:], hurlFence) // ```one line``` closes at once
-		case isHurlSection(line):
-			out = append(out, Span{ind, end, Heading})
+		case hurlSection(line) > 0:
+			n := hurlSection(line)
+			out = append(out, Span{ind, ind + n, Heading})
+			if k := bytes.IndexByte(src[ind+n:end], '#'); k >= 0 {
+				out = append(out, Span{ind + n + k, end, Comment})
+			}
 		default:
 			n, url := hurlStart(line)
 			if n > 0 {
@@ -47,18 +51,23 @@ func lexHurl(src []byte) []Span {
 	return out
 }
 
-// isHurlSection reports a line like "[Asserts]", maybe followed by spaces.
-func isHurlSection(line []byte) bool {
-	line = bytes.TrimRight(line, " \t\r")
-	if len(line) < 3 || line[0] != '[' || line[len(line)-1] != ']' {
-		return false
+// hurlSection returns the length of "[Asserts]" at the start of a section
+// line, which may end with spaces and a # comment, as in hurl; 0 for other
+// lines.
+func hurlSection(line []byte) int {
+	n := 1
+	for n < len(line) && (line[n] >= 'A' && line[n] <= 'Z' || line[n] >= 'a' && line[n] <= 'z') {
+		n++
 	}
-	for _, c := range line[1 : len(line)-1] {
-		if c < 'A' || c > 'Z' && c < 'a' || c > 'z' {
-			return false
-		}
+	if len(line) == 0 || line[0] != '[' || n == 1 || n == len(line) || line[n] != ']' {
+		return 0
 	}
-	return true
+	n++
+	rest := bytes.TrimLeft(line[n:], " \t\r")
+	if len(rest) > 0 && rest[0] != '#' {
+		return 0
+	}
+	return n
 }
 
 // hurlStart returns the length of a request's method ("GET", "PURGE") or a
