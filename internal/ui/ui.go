@@ -165,6 +165,7 @@ func Draw(s Screen, ed *core.Editor) {
 	related := ed.Related()
 	diags := ed.Buf.Diags()
 	changed := ed.ChangedLines()
+	ranged := ed.TrailLines() // lines inside trail steps on a range
 	lineSeverity := map[int]int{} // the most severe diagnostic starting on each line
 	for _, d := range diags {
 		start, _ := d.Range()
@@ -258,6 +259,8 @@ func Draw(s Screen, ed *core.Editor) {
 			if i == 0 {
 				if sev := lineSeverity[line]; sev != 0 && mark == " " {
 					s.Put(0, row, diagMark(sev), diagStyle(sev))
+				} else if mark == " " && ranged[line] {
+					s.Put(0, row, "│", styleAgentNote)
 				} else if mark == " " && changed[line] {
 					s.Put(0, row, "▏", styleDim)
 				} else {

@@ -107,8 +107,8 @@ Click a screenshot for full size.
 ## Trails
 
 Ask Claude to "walk me through the auth flow", "show me where this is called",
-or "what would this change touch". It shares a trail: steps anchored to lines,
-each with a one-line note. `]s` / `[s` step through it and `space t` picks a
+or "what would this change touch". It shares a trail: steps anchored to a line
+or a range of lines (marked in the gutter), each with a one-line note. `]s` / `[s` step through it and `space t` picks a
 step. `#` on a step starts a discussion there, and Claude answers in place, so
 questions stay next to the code they're about. Trails can be saved and loaded
 with `:ts` / `:tl`.

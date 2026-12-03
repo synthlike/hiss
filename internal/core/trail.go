@@ -6,7 +6,7 @@ import (
 )
 
 // Trail is an ordered walk through code that an agent shares: each step points
-// at a line and explains it. Steps are anchored to the text, so they move with
+// at a line or a range of lines and explains it. Steps are anchored to the text, so they move with
 // edits, and the user can comment on a step to ask for more.
 type Trail struct {
 	Agent, Session, Title string
@@ -24,6 +24,7 @@ type Step struct {
 	N       int // 1-based position in the trail
 	Buf     *Buffer
 	at      *anchor // start of the step's line
+	end     *anchor // end of a range's last line; nil for one line
 	Note    string
 	Thread  []Comment
 	Changed bool // loaded from a file whose saved line text no longer matches
@@ -44,11 +45,27 @@ type Step struct {
 type StepInput struct {
 	Path string // absolute
 	Line int    // 1-based
+	End  int    // 1-based last line of a range; 0 for just Line
 	Note string
 }
 
 // Line returns the step's current 0-based line.
 func (s *Step) Line() int { return s.Buf.Text.LineOf(s.at.off) }
+
+// Last returns the step's current last 0-based line: the end of its range or
+// of a review's added lines, or its line.
+func (s *Step) Last() int {
+	l := s.Line()
+	last := l + max(s.Lines, 1) - 1
+	if s.end != nil {
+		last = max(last, s.Buf.Text.LineOf(s.end.off))
+	}
+	return last
+}
+
+// ranged reports whether the step points at more than one line of the trail's
+// own (not a review's added lines).
+func (s *Step) ranged() bool { return s.end != nil && s.Last() > s.Line() }
 
 // ShowTrail replaces the current trail with one from an agent and, unless
 // the user is busy typing or picking, takes them to its first step.
@@ -79,7 +96,15 @@ func (e *Editor) newTrail(agent, title string, steps []StepInput) (*Trail, error
 			return nil, err
 		}
 		line := min(max(in.Line-1, 0), b.Text.LineCount()-1)
-		t.Steps = append(t.Steps, &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note})
+		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note}
+		last := b.Text.LineCount() - 1
+		if last > 0 && b.Text.LineStart(last) == b.Text.Len() {
+			last-- // not the empty line after a final newline
+		}
+		if end := min(in.End-1, last); end > line {
+			s.end = b.anchor(b.Text.LineEnd(end))
+		}
+		t.Steps = append(t.Steps, s)
 	}
 	return t, nil
 }
@@ -94,6 +119,9 @@ func (e *Editor) setTrail(t *Trail) {
 func (t *Trail) release() {
 	for _, s := range t.Steps {
 		s.Buf.release(s.at)
+		if s.end != nil {
+			s.Buf.release(s.end)
+		}
 	}
 }
 
@@ -107,15 +135,17 @@ func (e *Editor) clearTrail() {
 
 // TrailRows returns the rows drawn under lines of the visible buffer for the
 // trail: each step's note, then its comment thread; and a PR's draft comments.
-// An undecided review hunk that adds lines has its note and old lines above
-// it instead (TrailAbove), and its thread under its last line.
+// A step on a range of lines, and an undecided review hunk that adds lines,
+// has its note (and the hunk its old lines) above it instead (TrailAbove), and
+// its thread under its last line.
 func (e *Editor) TrailRows() map[int][]NoteLine {
 	_, below := e.trailRows()
 	return below
 }
 
 // TrailAbove returns the rows drawn above lines of the visible buffer for the
-// trail: the notes and old lines of review hunks that add lines.
+// trail: the notes of ranges, and the notes and old lines of review hunks
+// that add lines.
 func (e *Editor) TrailAbove() map[int][]NoteLine {
 	above, _ := e.trailRows()
 	return above
@@ -140,7 +170,7 @@ func (e *Editor) trailRows() (above, below map[int][]NoteLine) {
 			note += " · " + e.trail.word(s.Verdict)
 		}
 		head := rows
-		if s.Lines > 0 {
+		if s.Lines > 0 || s.ranged() {
 			head = above
 		}
 		for _, t := range labeledLines(fmt.Sprintf("%d.", s.N), note, e.TextWidth()) {
@@ -150,8 +180,7 @@ func (e *Editor) trailRows() (above, below map[int][]NoteLine) {
 			head[l] = append(head[l], NoteLine{Removed: true, Text: r})
 		}
 		if th := threadLines(s.Thread, e.TextWidth()); len(th) > 0 {
-			last := l + max(s.Lines, 1) - 1
-			rows[last] = append(rows[last], th...)
+			rows[s.Last()] = append(rows[s.Last()], th...)
 		}
 	}
 	e.draftRows(rows)
@@ -173,7 +202,7 @@ func (e *Editor) openTrailPicker() {
 	p := &Picker{Title: t.Agent + ": " + t.Title}
 	for i, s := range t.Steps {
 		p.Items = append(p.Items, PickItem{
-			Label: fmt.Sprintf("%d. %s:%d", s.N, e.relName(s.Buf), s.Line()+1), Detail: oneLine(s.Note),
+			Label: fmt.Sprintf("%d. %s:%s", s.N, e.relName(s.Buf), s.lines()), Detail: oneLine(s.Note),
 			Run: func(e *Editor) { e.goToStep(i) },
 		})
 	}
@@ -202,7 +231,7 @@ func (e *Editor) goToStep(i int) {
 	e.SwitchTo(s.Buf)
 	line := s.Line()
 	e.setHead(s.Buf.Text.LineStart(line))
-	e.centerOn(line)
+	e.showLines(line, s.Last())
 	e.Msg = fmt.Sprintf("step %d/%d: %s", s.N, len(t.Steps), oneLine(s.Note))
 	switch {
 	case !t.review || t.finished || s.Verdict != "":
@@ -213,13 +242,34 @@ func (e *Editor) goToStep(i int) {
 	}
 }
 
+// lines names the step's 1-based line, or its range of lines.
+func (s *Step) lines() string {
+	if s.ranged() {
+		return fmt.Sprintf("%d-%d", s.Line()+1, s.Last()+1)
+	}
+	return fmt.Sprint(s.Line() + 1)
+}
+
+// TrailLines returns the lines of the visible buffer inside trail steps that
+// cover a range, for the gutter.
+func (e *Editor) TrailLines() map[int]bool {
+	if e.trail == nil {
+		return nil
+	}
+	lines := map[int]bool{}
+	for _, s := range e.trail.Steps {
+		if s.Buf == e.Buf && s.ranged() {
+			for l := s.Line(); l <= s.Last(); l++ {
+				lines[l] = true
+			}
+		}
+	}
+	return lines
+}
+
 // oneLine joins a note's lines and paragraphs, for places with room for one
 // line (the message area wraps it, up to its few rows).
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// centerOn scrolls so that line, with the rows drawn around it, sits in the
-// middle of the screen, or as near as the start of the file allows.
-func (e *Editor) centerOn(line int) { e.showLines(line, line) }
 
 // toastRows is the height of the toast in the top-right corner.
 const toastRows = 2
@@ -258,7 +308,7 @@ func (e *Editor) stepAtCursor() *Step {
 	}
 	l := e.line()
 	for _, s := range e.trail.Steps {
-		if s.Buf == e.Buf && s.Line() <= l && l < s.Line()+max(s.Lines, 1) {
+		if s.Buf == e.Buf && s.Line() <= l && l <= s.Last() {
 			return s
 		}
 	}

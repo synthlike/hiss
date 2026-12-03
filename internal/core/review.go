@@ -171,7 +171,7 @@ type reviewScope struct {
 	Agent, Title string
 	Rev          string      // "" for uncommitted changes, or the last commit if there are none
 	Paths        []string    // absolute files or directories; none for all
-	Notes        []StepInput // notes for the hunks holding these lines
+	Notes        []StepInput // notes for the hunks holding these lines or overlapping these ranges
 }
 
 func (r *reviewScope) covers(path string) bool {
@@ -180,11 +180,13 @@ func (r *reviewScope) covers(path string) bool {
 	})
 }
 
-// noteFor returns the notes for hunk h of the file at path, and marks them used.
+// noteFor returns the notes for hunk h of the file at path, and marks them
+// used: those on a line of the hunk, or on a range overlapping it.
 func (r *reviewScope) noteFor(path string, h diffHunk, used map[int]bool) string {
 	var notes []string
 	for i, n := range r.Notes {
-		if n.Path == path && (n.Line == h.line || h.start <= n.Line && n.Line < h.start+len(h.new)) {
+		lo, hi := n.Line, max(n.End, n.Line)
+		if n.Path == path && (lo <= h.line && h.line <= hi || h.start <= hi && lo < h.start+len(h.new)) {
 			notes = append(notes, n.Note)
 			used[i] = true
 		}

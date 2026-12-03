@@ -495,6 +495,17 @@ func TestReviewNotesLandOnTheirHunk(t *testing.T) {
 	if got := e.trail.Steps[0].Note; got != "+2 -1: mid-hunk" {
 		t.Errorf("note %q", got)
 	}
+
+	_, unmatched, err = e.ShowReview("claude", "t", "", nil, []StepInput{
+		{Path: path, Line: 3, End: 9, Note: "both"}, // from the first hunk's second line past the second
+		{Path: path, Line: 5, End: 7, Note: "between hunks"},
+	})
+	if err != nil || unmatched != 1 {
+		t.Fatalf("%d unmatched, %v", unmatched, err)
+	}
+	if a, b := e.trail.Steps[0].Note, e.trail.Steps[1].Note; a != "+2 -1: both" || b != "+0 -1: both" {
+		t.Errorf("a range should note every hunk it overlaps: %q, %q", a, b)
+	}
 }
 
 func TestLoadedFinishedReviewIsNotReportedAgain(t *testing.T) {

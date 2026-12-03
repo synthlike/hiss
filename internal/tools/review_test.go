@@ -34,7 +34,11 @@ func TestShowReview(t *testing.T) {
 	call(t, cs, "propose_edit", map[string]any{"path": "main.go", "old_string": "func main() {}", "new_string": "func main() { run() }"})
 	call(t, cs, "propose_edit", map[string]any{"path": "other.go", "old_string": "package main", "new_string": "package other"})
 
-	res := call(t, cs, "show_review", map[string]any{"title": "the run call", "paths": []string{"main.go"},
+	res := call(t, cs, "show_review", map[string]any{"title": "x", "notes": []map[string]any{{"path": "main.go", "line": 3, "end_line": 1}}})
+	if !res.IsError || !strings.Contains(text(res), "note 1: end_line 1 is before line 3") {
+		t.Errorf("backwards note range: IsError=%v %s", res.IsError, text(res))
+	}
+	res = call(t, cs, "show_review", map[string]any{"title": "the run call", "paths": []string{"main.go"},
 		"notes": []map[string]any{{"path": "main.go", "line": 3, "note": "is this safe?"}, {"path": "main.go", "line": 1, "note": "stray"}}})
 	if got := text(res); !strings.HasPrefix(got, "Sent 1 hunk for review.") || !strings.HasSuffix(got, "1 note matched no hunk.") {
 		t.Errorf("show_review: %q", got)

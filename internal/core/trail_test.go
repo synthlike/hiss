@@ -95,3 +95,62 @@ func TestTrailNoteWraps(t *testing.T) {
 		t.Errorf("rows = %q, want %q", got, want)
 	}
 }
+
+func TestTrailRange(t *testing.T) {
+	e := newEditor(t, "a\nb\nc\nd\n")
+	e.Root = filepath.Dir(e.Buf.Path)
+	if err := e.ShowTrail("claude", "tour", []StepInput{
+		{Path: e.Buf.Path, Line: 2, End: 3, Note: "b and c"},
+		{Path: e.Buf.Path, Line: 4, End: 9, Note: "past the end"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := e.trail.Steps[0]
+	if s.Line() != 1 || s.Last() != 2 {
+		t.Fatalf("step 1 covers %d-%d, want 1-2", s.Line(), s.Last())
+	}
+	if s2 := e.trail.Steps[1]; s2.ranged() || s2.Last() != 3 {
+		t.Errorf("a range past the end should clamp to one line: %d-%d", s2.Line(), s2.Last())
+	}
+	if above := e.TrailAbove(); len(above[1]) != 1 || above[1][0].Text != "1. b and c" {
+		t.Errorf("a range's note goes above its first line: %+v", above)
+	}
+	if lines := e.TrailLines(); !lines[1] || !lines[2] || lines[0] || lines[3] {
+		t.Errorf("gutter lines = %v", lines)
+	}
+
+	e.setHead(e.Buf.Text.LineStart(2))
+	keys(e, "O x esc") // a line above the range's last: it grows
+	if s.Last() != 3 {
+		t.Errorf("range ends on line %d after an insert inside it, want 3", s.Last())
+	}
+	keys(e, "j o y esc") // a line below it: it doesn't
+	if s.Last() != 3 {
+		t.Errorf("range ends on line %d after an insert below it, want 3", s.Last())
+	}
+	keys(e, "k k")
+	e.execute("comment why?")
+	if len(s.Thread) != 1 {
+		t.Fatalf("comment from inside the range didn't reach step 1: %q", e.Msg)
+	}
+	if rows := e.TrailRows()[3]; len(rows) != 1 || rows[0].Text != "you: why?" {
+		t.Errorf("thread goes under the range's last line: %+v", e.TrailRows())
+	}
+
+	keys(e, "space t")
+	if p := e.Picker; p == nil || p.Items[0].Label != "1. f.txt:2-4" || p.Items[1].Label != "2. f.txt:6" {
+		t.Errorf("picker = %+v", p)
+	}
+	keys(e, "esc")
+
+	file := filepath.Join(t.TempDir(), "trail.json")
+	e.execute("trail-save " + file)
+	e.execute("trail-load " + file)
+	if s := e.trail.Steps[0]; s.Line() != 1 || s.Last() != 3 {
+		t.Errorf("loaded range %d-%d, want 1-3 (msg %q)", s.Line(), s.Last(), e.Msg)
+	}
+	e.execute("trail-clear")
+	if n := len(e.Buf.anchors); n > len(e.jumps.list) {
+		t.Errorf("%d anchors left after clearing", n)
+	}
+}

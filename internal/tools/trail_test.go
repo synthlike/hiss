@@ -103,4 +103,22 @@ func TestShowTrailAndStepComments(t *testing.T) {
 	if !res.IsError || !strings.Contains(text(res), "nope.go") {
 		t.Errorf("missing path: IsError=%v %s", res.IsError, text(res))
 	}
+
+	res = call(t, cs, "show_trail", map[string]any{"title": "block", "steps": []map[string]any{
+		{"path": "main.go", "line": 1, "end_line": 3, "note": "the file"},
+	}})
+	if res.IsError {
+		t.Fatalf("show_trail with a range: %s", text(res))
+	}
+	onEditor(reqs, func(ed *core.Editor) {
+		if s := ed.Trail().Steps[0]; s.Line() != 0 || s.Last() != 2 {
+			t.Errorf("range = %d-%d, want 0-2", s.Line(), s.Last())
+		}
+	})
+	res = call(t, cs, "show_trail", map[string]any{"title": "x", "steps": []map[string]any{
+		{"path": "main.go", "line": 3, "end_line": 2},
+	}})
+	if !res.IsError || !strings.Contains(text(res), "end_line 2 is before line 3") {
+		t.Errorf("backwards range: IsError=%v %s", res.IsError, text(res))
+	}
 }

@@ -13,6 +13,7 @@ import (
 type StepIn struct {
 	Path string `json:"path" jsonschema:"absolute path, or relative to the project root"`
 	Line int    `json:"line,omitempty" jsonschema:"1-based line (default 1)"`
+	End  int    `json:"end_line,omitempty" jsonschema:"1-based last line of a range starting at line, inclusive; omit for one line"`
 	Note string `json:"note,omitempty" jsonschema:"what to look at here, in one line; hiss numbers the steps"`
 }
 
@@ -31,6 +32,14 @@ func (o ShowTrailOut) Text() string {
 
 const maxSteps = 500
 
+// checkRange refuses a step or note (what, at index i) whose range ends before it starts.
+func checkRange(what string, i int, s StepIn) error {
+	if s.End != 0 && s.End < max(s.Line, 1) {
+		return fmt.Errorf("%s %d: end_line %d is before line %d", what, i+1, s.End, max(s.Line, 1))
+	}
+	return nil
+}
+
 func showTrail(ed *core.Editor, agent string, in ShowTrailIn) (ShowTrailOut, error) {
 	switch {
 	case len(in.Steps) == 0:
@@ -40,13 +49,16 @@ func showTrail(ed *core.Editor, agent string, in ShowTrailIn) (ShowTrailOut, err
 	}
 	var steps []core.StepInput
 	var missing []string
-	for _, s := range in.Steps {
+	for i, s := range in.Steps {
+		if err := checkRange("step", i, s); err != nil {
+			return ShowTrailOut{}, err
+		}
 		p := resolve(ed, s.Path)
 		if _, err := os.Stat(p); err != nil && ed.Find(p) == nil {
 			missing = append(missing, s.Path)
 			continue
 		}
-		steps = append(steps, core.StepInput{Path: p, Line: max(s.Line, 1), Note: s.Note})
+		steps = append(steps, core.StepInput{Path: p, Line: max(s.Line, 1), End: s.End, Note: s.Note})
 	}
 	if len(missing) > 0 {
 		return ShowTrailOut{}, fmt.Errorf("these paths don't exist: %s", strings.Join(missing, ", "))
@@ -61,7 +73,7 @@ type ShowReviewIn struct {
 	Title string   `json:"title" jsonschema:"what the user is reviewing, e.g. 'retry logic for the importer'"`
 	Rev   string   `json:"rev,omitempty" jsonschema:"a commit or a range such as main..HEAD; by default uncommitted changes, or the last commit if there are none"`
 	Paths []string `json:"paths,omitempty" jsonschema:"files or directories to include; all of the change if empty"`
-	Notes []StepIn `json:"notes,omitempty" jsonschema:"what to look at in particular: each note goes on the hunk holding its line, in the file as it is now"`
+	Notes []StepIn `json:"notes,omitempty" jsonschema:"what to look at in particular: each note goes on the hunk holding its line, or on every hunk its range overlaps, in the file as it is now"`
 }
 
 type ShowReviewOut struct {
@@ -92,8 +104,11 @@ func showReview(ed *core.Editor, agent string, in ShowReviewIn) (ShowReviewOut, 
 		paths = append(paths, resolve(ed, p))
 	}
 	var notes []core.StepInput
-	for _, n := range in.Notes {
-		notes = append(notes, core.StepInput{Path: resolve(ed, n.Path), Line: max(n.Line, 1), Note: n.Note})
+	for i, n := range in.Notes {
+		if err := checkRange("note", i, n); err != nil {
+			return ShowReviewOut{}, err
+		}
+		notes = append(notes, core.StepInput{Path: resolve(ed, n.Path), Line: max(n.Line, 1), End: n.End, Note: n.Note})
 	}
 	hunks, unmatched, err := ed.ShowReview(agent, in.Title, in.Rev, paths, notes)
 	if err != nil {
@@ -112,8 +127,9 @@ var showReviewTool = define(&mcp.Tool{
 
 var showTrailTool = define(&mcp.Tool{
 	Name: "show_trail",
-	Description: "Walk the user through code: a titled, ordered list of steps (file, line, short note), " +
-		"such as a flow, call sites, or places a change affects. The user steps through it in the editor " +
-		"(]s, space t), sees each note under its line, and can comment on a step; answer with reply (step). " +
+	Description: "Walk the user through code: a titled, ordered list of steps (file, line or line range, short " +
+		"note), such as a flow, call sites, or places a change affects. Use a range (end_line) when the point is a " +
+		"block, such as a function or a loop. The user steps through it in the editor (]s, space t), sees each note " +
+		"by its lines, and can comment on a step; answer with reply (step). " +
 		"Prefer this to listing file:line references in chat. A new trail replaces the previous one.",
 }, showTrail)
