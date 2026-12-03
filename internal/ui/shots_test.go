@@ -253,27 +253,6 @@ curl -sS -X POST "$BASE_URL/visits" \
   -d '{"name": "Ada"}'
 `
 
-const visitorsSQL = `-- Queries against the greet database, $DB in the active env.
-
--- Visitors in the last week.
-SELECT count(*) AS recent
-FROM visitors
-WHERE last_seen >= '2026-10-29';
-
--- Who comes back most, and when we last saw them.
-SELECT name, visits, last_seen
-FROM visitors
-WHERE visits > 1
-ORDER BY visits DESC
-LIMIT 5;
-
--- Names greeted only once: typos, or bots?
-SELECT name, last_seen
-FROM visitors
-WHERE visits = 1
-ORDER BY last_seen;
-`
-
 // jsonChange switches the greeting to JSON on disk: three hunks in two
 // files, after committing the fixture so git sees them as a change.
 func (s *studio) jsonChange(t *testing.T) {
@@ -342,18 +321,6 @@ var scenes = []scene{
 		reply(4, "Will do: JSON by default, text/plain when Accept asks for it.")
 		s.keys("[", "s", "]", "s")
 	}},
-	{"fuzzy-finder", func(t *testing.T, s *studio) {
-		s.open(t, "server/hello.go")
-		s.keys("space", "f")
-		s.typeText("hello")
-	}},
-	{"run-test", func(t *testing.T, s *studio) {
-		s.open(t, "server/hello_test.go")
-		s.keys(":")
-		s.typeText("8")
-		s.keys("enter")
-		s.runKeys(t, "enter")
-	}},
 	{"run-http", func(t *testing.T, s *studio) {
 		// A stand-in for the staging server: the JSON greeting, without a
 		// Date header so the shot stays the same.
@@ -382,26 +349,6 @@ var scenes = []scene{
 		s.typeText("8")
 		s.keys("enter")
 		s.runKeys(t, "enter", "y") // staging asks first
-	}},
-	{"run-sql", func(t *testing.T, s *studio) {
-		db := filepath.Join(t.TempDir(), "greet.db")
-		seed := `CREATE TABLE visitors (name TEXT, visits INT, last_seen TEXT);
-INSERT INTO visitors VALUES ('Ada', 42, '2026-11-04'), ('Grace', 17, '2026-11-02'),
-  ('Linus', 9, '2026-10-30'), ('Barbara', 6, '2026-10-21'), ('Ken', 3, '2026-11-01'), ('Dennis', 1, '2026-09-12');`
-		if out, err := exec.Command("sqlite3", db, seed).CombinedOutput(); err != nil {
-			t.Fatalf("seeding: %v: %s", err, out)
-		}
-		s.write(t, map[string]string{
-			".hissrun":                runRules,
-			".hiss/env/dev.sh":        "DB=" + db + "\n",
-			".hiss/env/staging.sh":    "DB=staging.db\n",
-			".hiss/runs/visitors.sql": visitorsSQL,
-		})
-		s.open(t, ".hiss/runs/visitors.sql")
-		s.ed.HandleKey(":")
-		s.typeText("10")
-		s.keys("enter")
-		s.runKeys(t, "enter")
 	}},
 }
 

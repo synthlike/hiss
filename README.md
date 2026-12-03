@@ -1,177 +1,132 @@
 # hiss
 
-A small modal terminal editor to keep next to Claude Code: follow its
-walkthroughs, run requests, queries and tests, and review the changes that
-matter.
+A small terminal editor to keep open next to Claude Code.
 
-- **Trails.** Ask Claude to walk you through a flow and it shares a trail of
-  steps anchored to lines of code. Follow it with `]s` and discuss any step in
-  place.
-- **Runs.** Press `enter` on a test, an HTTP request, a SQL query or a script
-  and read the output below the code, in the environment you pick. Requests
-  can be [growl](https://github.com/synthlike/growl) files: plain-text HTTP
-  with checks on the response. You choose which results Claude sees.
-- **Review on request.** Claude edits with its own tools and hiss rereads the
-  files. When a change matters (auth, deletions, migrations, public APIs, real
-  choices), Claude sends it as a review: the hunks worth a look, with notes,
-  to accept, reject or discuss inline. You can also review a commit, a range
-  or a GitHub PR yourself.
+Claude does the editing with its own tools, as usual. hiss is where you follow
+along: Claude walks you through code, sends you the changes worth a second
+look, and you run your tests, queries and requests without leaving the editor.
 
-hiss is optional. When it's open, Claude uses it; when it isn't, Claude works
-as usual with its own tools and never waits for it.
+- **Get a tour.** Ask "walk me through the auth flow" and Claude leaves a trail
+  of notes right on the code. Step through it and ask questions in place.
+- **Review what matters.** For the changes that deserve a look (auth,
+  deletions, migrations, real choices), Claude sends a review. Accept, reject
+  or discuss each hunk inline. You can review a commit or a GitHub PR the same
+  way.
+- **Run things.** Press `enter` on a test, a SQL query or an HTTP request and
+  the output shows up below the code.
 
-Editing follows Helix and Kakoune: select first, then act. Language servers on
-your PATH provide diagnostics and navigation for Go, Rust, TypeScript, Python,
-C, Zig, Solidity, and more.
+hiss is optional: if it isn't open, Claude just carries on without it.
 
-## Get started
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/code-tour-dark.png">
+  <img alt="A trail in hiss: Claude explains how a request becomes a response in four steps across two files, with a short discussion under two of the steps." src="docs/screenshots/code-tour-light.png" width="600">
+</picture>
 
-Requires Go 1.27 or later. PR review needs [`gh`](https://cli.github.com),
-signed in; language servers are used when they're on your PATH.
+## Install
+
+You need Go 1.27 or later.
 
 ```sh
 go install github.com/synthlike/hiss/cmd/hiss@latest
 claude mcp add --scope user hiss -- hiss mcp
-hiss setup --write   # in your project: allows hiss's tools in .claude/settings.json
 ```
 
-hiss is MCP only: no hooks. `hiss setup --write` also removes the hooks older
-versions added. Then run `hiss` in your project and Claude Code next to it, in
-either order, or just Claude Code. For a second Claude session in the same
-project, open another hiss first, then start Claude: each new session pairs
-with the newest hiss that doesn't have one yet.
+Then, in your project:
 
-## In action
+```sh
+hiss setup --write   # lets Claude use hiss's tools without asking each time
+hiss
+```
 
-Ask Claude to walk you through code: it shares a trail of steps anchored to the
-lines, and you discuss each step with it in place.
+Start Claude Code in another pane and you're set. Running two Claude sessions
+in one project? Open a second hiss before starting the second Claude, and each
+pairs with its own editor.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/code-tour-dark.png">
-  <img alt="A trail in hiss: Claude explains how a request becomes a response in four steps across two files. Under step 3 the user asks about HTML in names and Claude answers; under step 4 they agree on a JSON response that keeps plain text for curl users." src="docs/screenshots/code-tour-light.png" width="600">
-</picture>
+## Trails and reviews
 
-Go through a change Claude sent for review hunk by hunk, and discuss it inline.
+A trail is a list of steps, each a line or a few lines with a short note.
+`]s` and `[s` move between steps; `#` asks a question there and Claude answers
+under it.
+
+A review works the same way, but each step is a change: `+` accepts it, `-`
+rejects it (and puts the old code back), and `#` starts a discussion. Type
+`:review` to review your own uncommitted changes or a commit, or `:pr 123` for
+a GitHub PR (that one needs [`gh`](https://cli.github.com)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png">
-  <img alt="An inline review in hiss: Claude sends its switch to JSON responses as a review with notes; the first hunk is accepted, and a comment thread under the next asks about errors." src="docs/screenshots/review-light.png" width="600">
+  <img alt="An inline review in hiss: Claude's switch to JSON responses, with notes; the first hunk is accepted and a comment thread sits under the next." src="docs/screenshots/review-light.png" width="600">
 </picture>
 
-Send the HTTP request under the cursor with `enter`, in the environment you
-pick; environments configured with `confirm = true` ask first.
+Claude reads your comments while it's waiting on the review. If it has
+already finished its turn, tell it you've left some.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-http-dark.png">
-  <img alt="An HTTP run in hiss: a file of saved curl requests, with the staging environment active; enter on the greeting request shows its response headers and JSON body in a panel below." src="docs/screenshots/run-http-light.png" width="600">
-</picture>
+## Running things
 
-Run a SQL query against the active environment's database.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-sql-dark.png">
-  <img alt="A SQL run in hiss: a file of saved queries on the dev environment; enter on the second query shows the five most frequent visitors as a table in the panel." src="docs/screenshots/run-sql-light.png" width="600">
-</picture>
-
-Run the test under the cursor with `enter` and read its output below the code.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-test-dark.png">
-  <img alt="A Go test run in hiss: enter on TestGreet runs that test and shows its passing output in a panel below the code." src="docs/screenshots/run-test-light.png" width="600">
-</picture>
-
-Find files with the fuzzy picker (`space f`).
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fuzzy-finder-dark.png">
-  <img alt="The fuzzy file picker in hiss: typing hello narrows the project's five files to two." src="docs/screenshots/fuzzy-finder-light.png" width="600">
-</picture>
-
-Click a screenshot for full size.
-
-## Trails
-
-Ask Claude to "walk me through the auth flow", "show me where this is called",
-or "what would this change touch". It shares a trail: steps anchored to a line
-or a range of lines (marked in the gutter), each with a one-line note. `]s` / `[s` step through it and `space t` picks a
-step. `#` on a step starts a discussion there, and Claude answers in place, so
-questions stay next to the code they're about. Trails can be saved and loaded
-with `:ts` / `:tl`.
-
-## Runs
-
-Press `enter` on a Go or Foundry test to run it. For requests, queries and
-scripts, add rules to `.hissrun` in the project root:
+Put the cursor on something and press `enter`. What runs is set in
+`.hissrun` at the root of your project. A typical one covers tests, SQL and
+HTTP:
 
 ```ini
-[hurl]
-match = *.hurl
-input = file
-cmd   = growl -stdin -line "$line" "$file"
+# Environments: each script sets DATABASE_URL and friends. The first is
+# active; :env switches. Staging asks before every run.
+[env]
+name   = dev
+source = scripts/env-dev.sh
 
+[env]
+name    = staging
+source  = scripts/env-staging.sh
+confirm = true
+
+# Tests: enter in a Go or Foundry test runs it, no rule needed.
+# This just makes them always run against dev.
+[go]
+env = dev
+
+# SQL: the query under the cursor goes to psql.
 [sql]
 match = *.sql
 cmd   = psql "$DATABASE_URL" -X -f -
 
-[http]
-match = *.http
-cmd   = sh
+# HTTP: the request under the cursor, run by growl.
+[hurl]
+match = *.hurl
+input = file
+cmd   = growl -stdin -line "$line" "$file"
 ```
 
-With [growl](https://github.com/synthlike/growl), a `.hurl` file holds the
-request (method, URL, headers, body) and what the response should look like.
-`enter` runs the request under the cursor, unsaved edits included; a failed
-check names its line. For SQL, the paragraph under the cursor (or your
-selection) goes to the command's stdin; a `.http` file can hold plain curl
-commands. Output streams into a panel below the text. `C-c` cancels; `:rerun`
-runs the last shown run again.
+Output shows up in a panel below the code; `esc` hides it. Plain curl
+commands in a `.http` file work too, with `cmd = sh`.
 
-Use `:env` to choose an environment defined in `.hissrun`, with its own setup
-script and optional confirmation before running, so `:env staging` points
-every request at staging. Keep useful queries and requests in `.hiss/runs/` and
-find them with `space r`.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-http-dark.png">
+  <img alt="An HTTP run in hiss: enter on a saved request, with the staging environment active, shows the response below the code." src="docs/screenshots/run-http-light.png" width="600">
+</picture>
 
-Claude can hand you a request or query as a file. See the
-[running guide](docs/guide.md#running) for environments, saved runs, and more
-rule examples, and the [environments guide](docs/environments.md) for local and
-staging setup, 1Password secrets, request IDs and idempotency keys.
+## A few keys
 
-## Review
+Editing follows Helix: select first, then act.
 
-Claude edits files with its own tools; hiss rereads files on screen when they
-change. When a change deserves a look, Claude sends a review narrowed to what
-matters, with notes on what to check, on a line or a range of lines. `]s` walks
-the hunks, with the removed lines under the new ones. `+` accepts a hunk, `-`
-rejects it with an optional reason and puts the old text back in the working
-tree, and `#` discusses it; Claude answers in place while it waits on the
-review. `:review` starts one yourself, for uncommitted changes, the last
-commit, or a revision or range.
-
-For a GitHub PR, `:pr 123` checks it out on a clean tree. There, `+` marks a
-hunk viewed and `-` flags it. Draft GitHub comments with `:gc <text>` and send
-them together with `:prs [approve|changes] [text]`. hiss asks before sending. `:prd` returns to your
-previous branch.
-
-## Keys
-
-| Keys | Action |
+| Keys | |
 | --- | --- |
-| `]s` / `[s` | next / previous trail step or review hunk |
-| `enter` | run what's under the cursor |
-| `gd` / `gf` | go to definition / file under the cursor |
+| `]s` / `[s` | next / previous step |
 | `+` / `-` / `#` | accept / reject / comment |
-| `space f` `b` `t` `r` | pick a file, buffer, step or saved run |
-| `:pr <n>` / `:prs` | review GitHub PR n / send your review |
+| `enter` | run what's under the cursor |
+| `space f` | find a file |
+| `gd` | go to definition |
+| `:` | commands, with hints as you type |
 
-The [guide](docs/guide.md) covers the rest: editing, PR review, language
-servers, run output and `.hissrun` with environments.
+Language servers on your PATH light up diagnostics and go-to-definition for
+Go, Rust, TypeScript, Python, C, Zig and Solidity. No config needed.
 
-## Status
+## More
 
-Early and small. hiss works with any agent that speaks MCP; `hiss setup` is for
-Claude Code. Your comments reach the agent while it waits with `await_review`;
-nothing wakes it after its turn ends, so tell it when you've left comments.
+- [The guide](docs/guide.md): every key and command, PR review, run rules.
+- [Environments](docs/environments.md): dev and staging setups, secrets, safe
+  defaults.
 
-## License
+hiss is small on purpose. It speaks MCP, so other agents can use it
+too; `hiss setup` is just for Claude Code.
 
-MIT, see [LICENSE](LICENSE).
+MIT licensed, see [LICENSE](LICENSE).
