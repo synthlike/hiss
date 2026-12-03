@@ -17,17 +17,15 @@ func TestToast(t *testing.T) {
 	ed := core.New(b)
 	ed.Root = dir
 	ed.Resize(60, 8)
-	p, err := ed.WriteFile("claude", dir+"/g.go", "package g\n", nil, "")
-	if err != nil {
+	if err := ed.ShowTrail("claude", "tour", []core.StepInput{{Path: dir + "/f.go", Line: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	ed.Settle("claude", []*core.Proposal{p}, true)
 	g := newGrid(60, 8)
 	Draw(g, ed)
 	if got := g.row(0); !strings.HasSuffix(got, "claude") {
 		t.Errorf("toast title row = %q", got)
 	}
-	if got := g.row(1); !strings.HasSuffix(got, "proposed 1 hunk in g.go (]h to review)") {
+	if got := g.row(1); !strings.HasSuffix(got, "shared a trail: tour, 1 step (]s to walk it)") {
 		t.Errorf("toast text row = %q", got)
 	}
 	if g.styles[1][59] != styleMenu {

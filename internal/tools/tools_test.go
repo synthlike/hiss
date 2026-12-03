@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,47 +123,10 @@ func text(res *mcp.CallToolResult) string {
 	return sb.String()
 }
 
-func TestReadBufferSeesUnsavedEdits(t *testing.T) {
-	cs, reqs := setup(t, "package main\n\nfunc main() {}\n")
-	done := make(chan bool)
-	reqs <- func(ed *core.Editor) {
-		for _, k := range []string{"i", "/", "/", "space", "h", "i", "enter", "esc"} {
-			ed.HandleKey(k)
-		}
-		done <- true
-	}
-	<-done
-
-	res := call(t, cs, "read_buffer", map[string]any{"path": "main.go"})
-	want := "     1\t// hi\n     2\tpackage main\n     3\t\n     4\tfunc main() {}\n"
-	if got := text(res); !strings.HasSuffix(got, want) || !strings.Contains(got, "version 6, 4 lines") {
-		t.Errorf("read_buffer text:\n%s\nwant suffix:\n%s", got, want)
-	}
-
-	res = call(t, cs, "read_buffer", map[string]any{"path": "main.go", "offset": 4, "limit": 1})
-	if got := text(res); !strings.HasSuffix(got, "     4\tfunc main() {}\n") || strings.Contains(got, "     3\t") {
-		t.Errorf("offset/limit:\n%s", got)
-	}
-}
-
-func TestListBuffersAndSelection(t *testing.T) {
+func TestSelection(t *testing.T) {
 	cs, reqs := setup(t, "alpha beta\n")
 	reqs <- func(ed *core.Editor) { ed.HandleKey("w"); ed.HandleKey("w") }
-
-	var lb ListBuffersOut
-	res := call(t, cs, "list_buffers", map[string]any{})
-	raw, _ := json.Marshal(res.StructuredContent)
-	if err := json.Unmarshal(raw, &lb); err != nil || len(lb.Buffers) != 1 ||
-		!strings.HasSuffix(lb.Buffers[0].Path, "main.go") || lb.Buffers[0].Lines != 1 {
-		t.Fatalf("list_buffers = %s (%v)", raw, err)
-	}
-
-	var sel SelectionOut
-	res = call(t, cs, "get_selection", map[string]any{})
-	raw, _ = json.Marshal(res.StructuredContent)
-	if err := json.Unmarshal(raw, &sel); err != nil {
-		t.Fatal(err)
-	}
+	sel := structured[SelectionOut](t, call(t, cs, "get_selection", map[string]any{}))
 	if sel.Text != "beta" || sel.Start != (Position{1, 7}) || sel.End != (Position{1, 10}) {
 		t.Errorf("selection = %+v", sel)
 	}
@@ -171,9 +134,49 @@ func TestListBuffersAndSelection(t *testing.T) {
 
 func TestErrorsReachTheAgent(t *testing.T) {
 	cs, _ := setup(t, "x\n")
-	res := call(t, cs, "read_buffer", map[string]any{"path": "other.go"})
-	if !res.IsError || !strings.Contains(text(res), "does not exist") {
+	res := call(t, cs, "reply", map[string]any{"step": 1, "text": "hi"})
+	if !res.IsError || !strings.Contains(text(res), "no trail step 1") {
 		t.Errorf("IsError=%v text=%q", res.IsError, text(res))
+	}
+}
+
+func TestToolsAreFew(t *testing.T) {
+	cs, _ := setup(t, "x\n")
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tl := range res.Tools {
+		names = append(names, tl.Name)
+	}
+	slices.Sort(names)
+	want := []string{"ask", "await_review", "draft_pr_comment", "get_selection", "reply", "show_review", "show_trail"}
+	if !slices.Equal(names, want) {
+		t.Errorf("tools %q, want %q", names, want)
+	}
+}
+
+func TestAwaitReview(t *testing.T) {
+	pollInterval = 10 * time.Millisecond
+	cs, reqs := setup(t, "x\n")
+	res := call(t, cs, "await_review", map[string]any{"timeout_seconds": 5})
+	if out := structured[NewsOut](t, res); out.Showing != "" || out.TimedOut || !strings.HasPrefix(text(res), "Nothing you shared") {
+		t.Errorf("with nothing shown: %+v %q", out, text(res))
+	}
+	call(t, cs, "show_trail", map[string]any{"title": "t", "steps": []map[string]any{{"path": "main.go"}}})
+	start := time.Now()
+	res = call(t, cs, "await_review", map[string]any{"timeout_seconds": 1})
+	if out := structured[NewsOut](t, res); !out.TimedOut || out.Showing != "trail" || time.Since(start) < time.Second {
+		t.Errorf("out = %+v after %v", out, time.Since(start))
+	}
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		onEditor(reqs, func(ed *core.Editor) { ed.HandleKey(":"); ed.Cmd = "trail-clear"; ed.HandleKey("enter") })
+	}()
+	res = call(t, cs, "await_review", map[string]any{"timeout_seconds": 5})
+	if out := structured[NewsOut](t, res); out.TimedOut || out.Showing != "" {
+		t.Errorf("after :tc: %+v", out)
 	}
 }
 
@@ -195,194 +198,4 @@ func structured[T any](t *testing.T, res *mcp.CallToolResult) T {
 		t.Fatalf("%s: %v", raw, err)
 	}
 	return out
-}
-
-func TestProposeReviewAwait(t *testing.T) {
-	pollInterval = 10 * time.Millisecond
-	cs, reqs := setup(t, "package main\n\nfunc main() {}\n")
-
-	res := call(t, cs, "read_buffer", map[string]any{"path": "main.go"})
-	version := structured[ReadBufferOut](t, res).Version
-	res = call(t, cs, "propose_edit", map[string]any{
-		"path": "main.go", "old_string": "func main() {}", "new_string": "func main() { run() }",
-		"base_version": version, "rationale": "call run", "review": true,
-	})
-	if res.IsError {
-		t.Fatalf("propose_edit: %s", text(res))
-	}
-	id := structured[ProposeOut](t, res).IDs[0]
-
-	res = call(t, cs, "get_proposals", map[string]any{})
-	if got := text(res); !strings.Contains(got, "pending") {
-		t.Fatalf("get_proposals before review: %s", got)
-	}
-
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		onEditor(reqs, func(ed *core.Editor) {
-			for _, k := range []string{"]", "h", "+"} {
-				ed.HandleKey(k)
-			}
-		})
-	}()
-	res = call(t, cs, "await_review", map[string]any{"ids": []int{id}, "timeout_seconds": 5})
-	if got := text(res); !strings.Contains(got, "accepted") {
-		t.Fatalf("await_review: %s", got)
-	}
-	disk, _ := os.ReadFile(structured[ProposalsOut](t, res).Proposals[0].Path)
-	if !strings.Contains(string(disk), "func main() { run() }") {
-		t.Errorf("accepted edit not saved: %q", disk)
-	}
-}
-
-func TestProposeRun(t *testing.T) {
-	pollInterval = 10 * time.Millisecond
-	cs, reqs := setup(t, "package main\n")
-	res := call(t, cs, "write_file", map[string]any{"path": "q.txt", "content": "select 1\n", "run": true})
-	if !res.IsError || !strings.Contains(text(res), "no rule in .hissrun matches q.txt") {
-		t.Fatalf("without a rule: %s", text(res))
-	}
-	onEditor(reqs, func(ed *core.Editor) {
-		os.WriteFile(filepath.Join(ed.Root, ".hissrun"), []byte("[up]\nmatch = *.txt\nshare = true\ncmd = tr a-z A-Z\n"), 0o600)
-		ed.Post = func(f func(*core.Editor)) {
-			go func() {
-				select {
-				case reqs <- f:
-				case <-time.After(5 * time.Second):
-				}
-			}()
-		}
-	})
-	res = call(t, cs, "propose_edit", map[string]any{"path": "main.go", "old_string": "main", "new_string": "x", "replace_all": true, "run": true})
-	if !res.IsError || !strings.Contains(text(res), "drop replace_all") {
-		t.Errorf("replace_all: %s", text(res))
-	}
-	res = call(t, cs, "write_file", map[string]any{"path": "q.txt", "content": "select 1\n", "run": true})
-	if res.IsError {
-		t.Fatalf("write_file: %s", text(res))
-	}
-	id := structured[ProposeOut](t, res).IDs[0]
-	go onEditor(reqs, func(ed *core.Editor) {
-		ed.OpenBuffer(filepath.Join(ed.Root, "q.txt"))
-		ed.SwitchTo(ed.Proposal(id).Buf)
-		for _, k := range []string{"]", "h", "+"} {
-			ed.HandleKey(k)
-		}
-	})
-	res = call(t, cs, "await_review", map[string]any{"ids": []int{id}, "timeout_seconds": 5})
-	got := text(res)
-	if !strings.Contains(got, ": accepted; ran up: ok (") || !strings.Contains(got, "The output ended with:\n    SELECT 1\n") {
-		t.Errorf("await_review:\n%s", got)
-	}
-}
-
-func TestAwaitReviewTimesOut(t *testing.T) {
-	pollInterval = 10 * time.Millisecond
-	cs, _ := setup(t, "x\n")
-	res := call(t, cs, "write_file", map[string]any{"path": "new.txt", "content": "hello\n", "review": true})
-	id := structured[ProposeOut](t, res).IDs[0]
-	start := time.Now()
-	res = call(t, cs, "await_review", map[string]any{"ids": []int{id}, "timeout_seconds": 1})
-	out := structured[ProposalsOut](t, res)
-	if !out.TimedOut || out.Proposals[0].Status != "pending" || time.Since(start) < time.Second {
-		t.Errorf("out = %+v after %v", out, time.Since(start))
-	}
-}
-
-func TestCommentEndsAwaitAndRevisionSupersedes(t *testing.T) {
-	pollInterval = 10 * time.Millisecond
-	cs, reqs := setup(t, "a := 1\n")
-	res := call(t, cs, "propose_edit", map[string]any{"path": "main.go", "old_string": "1", "new_string": "2", "review": true})
-	id := structured[ProposeOut](t, res).IDs[0]
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		onEditor(reqs, func(ed *core.Editor) {
-			ed.HandleKey("]")
-			ed.HandleKey("h")
-			ed.HandleKey(":")
-			for _, k := range "comment make it 3" {
-				if k == ' ' {
-					ed.HandleKey("space")
-				} else {
-					ed.HandleKey(string(k))
-				}
-			}
-			ed.HandleKey("enter")
-		})
-	}()
-	res = call(t, cs, "await_review", map[string]any{"ids": []int{id}, "timeout_seconds": 5})
-	out := structured[ProposalsOut](t, res)
-	if len(out.Comments) != 1 || out.Comments[0].Text != "make it 3" || out.TimedOut {
-		t.Fatalf("await_review = %+v", out)
-	}
-
-	if res = call(t, cs, "reply", map[string]any{"id": id, "text": "sure"}); res.IsError {
-		t.Fatalf("reply: %s", text(res))
-	}
-	res = call(t, cs, "propose_edit", map[string]any{
-		"path": "main.go", "old_string": "a := 1", "new_string": "a := 3", "supersedes": id,
-	})
-	if res.IsError {
-		t.Fatalf("revision: %s", text(res))
-	}
-	rev := structured[ProposeOut](t, res).IDs[0]
-	res = call(t, cs, "get_proposals", map[string]any{"ids": []int{id, rev}})
-	if got := text(res); !strings.Contains(got, "superseded (revised as #") || !strings.Contains(got, "pending") {
-		t.Errorf("after revision: %s", got)
-	}
-	onEditor(reqs, func(ed *core.Editor) {
-		if p := ed.Proposal(rev); len(p.Thread) != 2 {
-			t.Errorf("revision thread = %+v", p.Thread)
-		}
-	})
-}
-
-func TestStaleBaseVersionReachesAgent(t *testing.T) {
-	cs, reqs := setup(t, "a := 1\n")
-	onEditor(reqs, func(ed *core.Editor) {
-		for _, k := range []string{"l", "l", "i", "x", "esc"} { // edit inside "a := 1"
-			ed.HandleKey(k)
-		}
-	})
-	res := call(t, cs, "propose_edit", map[string]any{
-		"path": "main.go", "old_string": "a x:= 1", "new_string": "a := 2", "base_version": 0,
-	})
-	if !res.IsError || !strings.Contains(text(res), "changed this text") {
-		t.Errorf("IsError=%v %s", res.IsError, text(res))
-	}
-}
-
-func TestGetDiagnostics(t *testing.T) {
-	if testing.Short() {
-		t.Skip("starts gopls")
-	}
-	if _, err := exec.LookPath("gopls"); err != nil {
-		t.Skip("gopls not installed")
-	}
-	cs, _ := setupWith(t, "package main\n\nfunc main() {\n\tprintln(1)\n}\n", true)
-	res := call(t, cs, "get_diagnostics", map[string]any{"path": "main.go"})
-	if out := structured[DiagnosticsOut](t, res); !out.UpToDate || len(out.Diagnostics) != 0 {
-		t.Fatalf("before proposing: %s", text(res))
-	}
-	call(t, cs, "propose_edit", map[string]any{"path": "main.go", "old_string": "println(1)", "new_string": "println(1)\n\tundefinedThing()", "review": true})
-	res = call(t, cs, "get_diagnostics", map[string]any{"path": "main.go"})
-	out := structured[DiagnosticsOut](t, res)
-	if !out.UpToDate || len(out.Diagnostics) != 1 {
-		t.Fatalf("after proposing: %s", text(res))
-	}
-	d := out.Diagnostics[0]
-	if d.Proposal != 1 || d.Line != 2 || d.Column != 2 || d.Severity != "error" || !strings.Contains(d.Message, "undefinedThing") {
-		t.Errorf("diagnostic = %+v, want an error in proposal #1 at 2:2", d)
-	}
-	if !strings.Contains(text(res), "proposal #1, 2:2 error:") {
-		t.Errorf("text = %q", text(res))
-	}
-}
-
-func TestGetDiagnosticsWithoutServer(t *testing.T) {
-	cs, _ := setup(t, "")
-	res := call(t, cs, "get_diagnostics", map[string]any{"path": "notes.txt"})
-	if !res.IsError || !strings.Contains(text(res), "no language server for .txt") {
-		t.Errorf("got %s", text(res))
-	}
 }

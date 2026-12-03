@@ -18,7 +18,7 @@ type StepIn struct {
 }
 
 type ShowTrailIn struct {
-	Title string   `json:"title" jsonschema:"what the trail shows, e.g. 'how a proposal reaches the screen'"`
+	Title string   `json:"title" jsonschema:"what the trail shows, e.g. 'how a request becomes a response'"`
 	Steps []StepIn `json:"steps" jsonschema:"the steps in the order to visit them"`
 }
 

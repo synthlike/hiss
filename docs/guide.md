@@ -5,45 +5,26 @@ and running tests, queries and requests.
 
 ## Working with Claude
 
-hiss is optional. Claude is told on its first prompt with hiss open, and from
-then on edits through it. When hiss isn't open, Claude works as usual with its
-own tools; changes it makes that way while hiss is open are reread into clean
-buffers.
+hiss is optional, and MCP only. Claude edits files with its own tools whether
+hiss is open or not; hiss rereads files on screen when they change (about once
+a second, on focus, and when you switch to them).
 
 Several hiss can be open in one project, one for each Claude session. A session
 stays with the hiss that first heard from it. A new one pairs with the newest
 hiss that has no session yet, or else shares the oldest, so open the hiss before
-starting its Claude. The first hiss keeps pending proposals across restarts;
-the others keep them in memory only.
+starting its Claude.
 
-- **Ask for a change.** Routine edits apply and save right away, with a faint
-  mark in the gutter. `space g` lists what agents changed, newest first, and
-  `:cc` clears the marks. `:su [reason]` undoes a turn's applied changes, the
-  one under the cursor or else the newest, and tells Claude; text edited since
-  stays, and so does what you accepted in review. This history lasts the session;
-  after a restart, git is the way back.
-- **Get asked to look.** Claude asks for review when you should see something
-  before it lands: auth, deletions, migrations, public APIs, changes beyond what
-  you asked, real choices. It appears as a pending hunk: old lines in red,
-  proposed lines in green, Claude's reason above. `]h` takes you to it. Edits are
-  also held when the file has your unsaved changes or is outside the project,
-  for `.hissrun` itself, for proposed runs, and for files `[review]` names.
-- **Review it.** `+` accepts and saves. `-` rejects, asking for an optional reason
-  to tell Claude.
-- **Tweak it.** Edit the green lines, then `+`. Claude is told what you changed.
-- **See what it breaks.** In files with a language server, it checks
-  the code as if the pending hunks were accepted: problems in a hunk show on its
-  green lines, ones it causes elsewhere on those lines. Claude can check its own
-  with get_diagnostics, and in Go run `go vet` / `go test` on them before you
-  review, through go_overlay.
-- **Review what landed.** Claude sends a change for review like a trail, narrowed
-  to what matters and with notes on what to check; `:review` (`:rv`) starts one
+- **Get asked to look.** When a change deserves a look (auth, deletions,
+  migrations, public APIs, changes beyond what you asked, real choices), Claude
+  sends a review like a trail, narrowed to what matters and with notes on what
+  to check, on a line or a range of lines; `:review` (`:rv`) starts one
   yourself: uncommitted changes, else the last commit, or a revision or range
   (`:rv HEAD~2`, `:rv main..fix`). `]s` walks the hunks, with what was removed
   under the new lines. `+` accepts a hunk. `-` rejects it, asking for an optional
   reason: the old text goes back in your working tree, unsaved edits stay
   unsaved, and history isn't touched. If the text has changed since, it stays
-  and Claude hears that. `#` comments, and Claude answers as you go. The review
+  and Claude hears that. `#` comments, and Claude answers as you go, while it
+  waits on the review with `await_review`. The review
   finishes when every hunk is decided, or with `:rf [word for Claude]`, and
   Claude gets a report. `:rs <path>` and `:rl <path>` save and load a
   review as JSON, with its diff, verdicts and discussion, so it can be picked up
@@ -69,19 +50,17 @@ the others keep them in memory only.
   pushed since. Sent drafts are dropped; if GitHub refuses, they stay and its
   reason is shown. GitHub doesn't let you approve or request changes on your own
   PR.
-- **Discuss it.** `#` comments on the hunk or the line under the cursor; Claude
-  replies inline or sends a revision, even after its turn has ended.
 - **Get a tour.** Ask "walk me through the auth flow": Claude shares a trail of
-  steps with notes, which you follow with `]s` and can comment on.
-- **Pick up where you left off.** Pending hunks and their threads are kept in
-  `.hiss/proposals.json`, so they survive a crash or restart; `:q!` discards
-  them. A hunk whose old text has changed on disk in the meantime is dropped.
+  steps with notes, which you follow with `]s` and can comment on with `#`.
+- **Comments reach Claude while it waits.** Nothing wakes Claude after its turn
+  ends: comments you leave then wait until you tell it to look, and it collects
+  them with `await_review`.
 - **Keep outside changes.** Files without unsaved edits reload when they change
-  on disk (on focus, or when you switch to them). If a file with unsaved edits
+  on disk. If a file with unsaved edits
   changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` brings your
   version back).
 - **Close what you're done with.** `:bc` (`:buffer-close`) closes the file on
-  screen unless it has unsaved changes, pending hunks or trail steps. Files
+  screen unless it has unsaved changes or trail steps. Files
   Claude opened that you never looked at close on their own once more than ten
   pile up.
 - **Point at code.** Select something in hiss, then ask Claude about "this"
@@ -89,12 +68,10 @@ the others keep them in memory only.
 
 | Keys | |
 | --- | --- |
-| `]h` / `[h` | next / previous pending hunk |
+| `]s` / `[s` | next / previous trail step or review hunk |
 | `+` / `-` / `#` | accept / reject / comment |
-| `]s` / `[s` | next / previous trail step |
-| `space f` `b` `h` `t` | pick a file, buffer, hunk or trail step |
-| `:sa` / `:sr` | accept / reject the hunk's change set: what Claude proposed in that turn |
-| `:haa` / `:hra` | accept / reject all hunks |
+| `space f` `b` `t` | pick a file, buffer or step |
+| `:rf [word]` | finish the review |
 | `:pr <n>` / `:prd` | review GitHub PR n / go back |
 | `:gc <text>` / `:gca` / `:gcd` | draft a GitHub comment / accept Claude's / drop the line's |
 | `:prs [approve\|changes] [text]` | send the drafts as one review |
@@ -124,8 +101,8 @@ the others keep them in memory only.
 - `gf` opens the file named under the cursor, or by the selection, at its
   `:line:col` if it has one, trying the buffer's directory, then the project
   root. `C-o` comes back.
-- Lines are numbered, and long lines wrap at the edge of the window, proposed
-  ones too; `j` / `k` still move by line.
+- Lines are numbered, and long lines wrap at the edge of the window; `j` / `k`
+  still move by line.
 - `:note <text>` (`:n`) adds a line to `.hiss/notes.md` with the date, the
   commit (`+` if the file has changed since) and the cursor's `path:line`;
   `space n` lists the notes, newest first.
@@ -149,7 +126,7 @@ the others keep them in memory only.
 - With a language server,
   diagnostics are marked in the gutter and underlined; the cursor line's message
   shows below, and `]d` / `[d` go to the next / previous.
-  `gd` goes to a definition and `gr` lists references, also from proposed lines;
+  `gd` goes to a definition and `gr` lists references;
   `space s` lists the file's symbols.
   Resting the cursor on a name highlights its other uses; on `func` or
   `return`, the function's returns.
@@ -182,24 +159,11 @@ the text, so the cursor stays put. `esc` hides the panel and `C-c` cancels.
 - **Saved runs.** Queries and requests worth keeping go in `.hiss/runs/`;
   `space r` lists the ones a rule matches.
 - **Claude sees the result.** With `share = true`, Claude gets the command, its
-  exit status and the last 20 lines of output with your next prompt (or its
-  next tool call). Test runs share unless `[go]` or `[forge]` says
+  exit status and the last 20 lines of output the next time it waits on hiss
+  with `await_review`. Test runs share unless `[go]` or `[forge]` says
   `share = false`; rules don't unless asked.
-- **Claude proposes runs.** The hunk says how it will run (`▶ runs [sql] on
-  dev`), and accepting it saves the file and runs it in the active
-  environment. Claude hears how it went, with the output only when the rule
-  shares.
 
 ### .hissrun
-
-Agents' edits to some files should always wait for you, whatever the agent
-thinks. `[review]` names them, by the same globs as rules: without a `/` on the
-file name, with one on the path from the root, and `*` stays within a directory.
-
-```ini
-[review]
-match = migrations/* *.sol
-```
 
 `.hissrun` at the project root holds the rules. Each `[name]` section matches
 files by glob and gives a command, which runs with `sh -c` in the project root

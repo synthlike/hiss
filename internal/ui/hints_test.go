@@ -17,7 +17,7 @@ func TestDrawFileHints(t *testing.T) {
 		os.WriteFile(filepath.Join(root, f), nil, 0o600)
 	}
 	t.Chdir(root)
-	ed := core.New(&core.Buffer{Text: text.New(nil, text.Origin{})})
+	ed := core.New(&core.Buffer{Text: text.New(nil)})
 	ed.Root = root
 	ed.Resize(60, 14)
 	for _, k := range []string{":", "e", "space", "m", "d", "tab"} {

@@ -153,13 +153,31 @@ func (s *studio) open(t *testing.T, rel string) {
 	s.ed.SwitchTo(b)
 }
 
-func (s *studio) propose(t *testing.T, rel, old, new, why string) *core.Proposal {
+// change replaces old with new in a fixture file on disk, as an agent's own
+// edit tool would, and lets the editor reread it.
+func (s *studio) change(t *testing.T, rel, old, new string) {
 	t.Helper()
-	ps, err := s.ed.ProposeEdit(core.HookAgent, s.path(rel), old, new, false, nil, why)
+	data, err := os.ReadFile(s.path(rel))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ps[0]
+	if !strings.Contains(string(data), old) {
+		t.Fatalf("%s lacks %q", rel, old)
+	}
+	if err := os.WriteFile(s.path(rel), []byte(strings.Replace(string(data), old, new, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.ed.RefreshVisible()
+}
+
+// git runs git in the fixture project.
+func (s *studio) git(t *testing.T, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = s.root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %s", args, out)
+	}
 }
 
 // write writes files into the fixture project.
@@ -257,56 +275,54 @@ WHERE visits = 1
 ORDER BY last_seen;
 `
 
-// turn starts an agent turn whose tool calls follow.
-func (s *studio) turn() {
-	s.ed.Hook(core.HookEvent{SessionID: "s1", Event: "UserPromptSubmit"})
-	s.ed.Hook(core.HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__propose_edit"})
-}
-
-// jsonChange proposes switching the greeting to JSON: three hunks in two
-// files, one change set.
-func (s *studio) jsonChange(t *testing.T) (imp, body, test *core.Proposal) {
-	s.turn()
-	imp = s.propose(t, "server/hello.go", "\t\"net/http\"\n", "\t\"encoding/json\"\n\t\"net/http\"\n",
-		"Import encoding/json for the response")
-	body = s.propose(t, "server/hello.go", "\tw.Write([]byte(\"Hello, \" + name + \"!\"))\n",
+// jsonChange switches the greeting to JSON on disk: three hunks in two
+// files, after committing the fixture so git sees them as a change.
+func (s *studio) jsonChange(t *testing.T) {
+	s.git(t, "init", "-q")
+	s.git(t, "add", "-A")
+	s.git(t, "commit", "-qm", "greet")
+	s.change(t, "server/hello.go", "\t\"net/http\"\n", "\t\"encoding/json\"\n\t\"net/http\"\n")
+	s.change(t, "server/hello.go", "\tw.Write([]byte(\"Hello, \" + name + \"!\"))\n",
 		"\tw.Header().Set(\"Content-Type\", \"application/json\")\n"+
 			"\tjson.NewEncoder(w).Encode(map[string]string{\n"+
 			"\t\t\"message\": \"Hello, \" + name + \"!\",\n"+
-			"\t})\n",
-		"Answer in JSON, so clients can parse the greeting")
-	test = s.propose(t, "server/hello_test.go", "got != \"Hello, Ada!\"",
-		"got != `{\"message\":\"Hello, Ada!\"}`+\"\\n\"", "Expect the JSON body")
-	return imp, body, test
+			"\t})\n")
+	s.change(t, "server/hello_test.go", "got != \"Hello, Ada!\"", "got != `{\"message\":\"Hello, Ada!\"}`+\"\\n\"")
 }
 
 var scenes = []scene{
 	{"review", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
 		s.jsonChange(t)
-		s.keys("g", "g", "]", "h", "+", "esc") // accept the import; the cursor moves on to the body
-		s.keys("#")
-		s.typeText("Should errors be JSON too?")
-		s.keys("enter", "esc")
-		if err := s.ed.Reply(core.HookAgent, 2, "Yes: I'll add a small helper so every response has the same shape."); err != nil {
+		s.ed.CallFrom("s1")
+		_, _, err := s.ed.ShowReview(core.HookAgent, "JSON greetings", "", nil, []core.StepInput{
+			{Path: s.path("server/hello.go"), Line: 14, End: 17, Note: "The body is JSON now; clients that read plain text break."},
+			{Path: s.path("server/hello_test.go"), Line: 11, Note: "The test expects the encoder's trailing newline."},
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		s.ed.Hook(core.HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__await_review"})
+		s.keys("+") // accept the import; the cursor moves on to the body
+		s.keys("#")
+		s.typeText("Should errors be JSON too?")
+		s.keys("enter")
+		if err := s.ed.ReplyStep(core.HookAgent, 2, "Yes: I'll add a small helper so every response has the same shape."); err != nil {
+			t.Fatal(err)
+		}
 		s.ed.MarkAwaiting()
 	}},
 	{"code-tour", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
-		s.turn()
+		s.ed.CallFrom("s1")
 		err := s.ed.ShowTrail(core.HookAgent, "How a request becomes a response", []core.StepInput{
 			{Path: s.path("cmd/greet/main.go"), Line: 11, Note: "main serves the routes on :8080."},
 			{Path: s.path("server/hello.go"), Line: 19, Note: "The router matches GET /hello and calls greet."},
-			{Path: s.path("server/hello.go"), Line: 9, Note: "Read the visitor's name; fall back to a friendly default."},
+			{Path: s.path("server/hello.go"), Line: 9, End: 12, Note: "Read the visitor's name; fall back to a friendly default."},
 			{Path: s.path("server/hello.go"), Line: 13, Note: "Write the greeting as plain text."},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.ed.Hook(core.HookEvent{SessionID: "s1", Event: "Stop"})
 		comment := func(text string) {
 			s.keys("#")
 			s.typeText(text)
@@ -317,32 +333,28 @@ var scenes = []scene{
 				t.Fatal(err)
 			}
 		}
-		s.keys("]", "s", "]", "s", "]", "s")
+		s.keys("]", "s", "]", "s") // show_trail opened step 1
 		comment("What if the name has HTML in it?")
 		reply(3, "It's sent as text/plain, so browsers show it as text. Worth escaping once we answer in JSON or HTML.")
 		s.keys("]", "s")
 		comment("Could this be JSON?")
-		reply(4, "Yes, two lines:\nw.Header().Set(\"Content-Type\", \"application/json\")\njson.NewEncoder(w).Encode(map[string]string{\"message\": ...})\nWant me to propose it, with the test?")
+		reply(4, "Yes, two lines:\nw.Header().Set(\"Content-Type\", \"application/json\")\njson.NewEncoder(w).Encode(map[string]string{\"message\": ...})\nShall I make it, with the test?")
 		comment("Yes, but keep plain text for curl users")
 		reply(4, "Will do: JSON by default, text/plain when Accept asks for it.")
 		s.keys("[", "s", "]", "s")
 	}},
 	{"fuzzy-finder", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
-		s.jsonChange(t)
-		s.propose(t, "README.md", "It answers in plain text.\n", "It answers in JSON:\n\n    {\"message\":\"Hello, Ada!\"}\n",
-			"Document the JSON response")
-		s.propose(t, "cmd/greet/main.go", "server.Routes()", "server.Routes(server.WithLogging())",
-			"Log each request")
-		s.ed.Hook(core.HookEvent{SessionID: "s1", Event: "Stop"})
-		s.keys("space", "h")
-		s.typeText("json")
+		s.keys("space", "f")
+		s.typeText("hello")
 	}},
 	{"ask", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
 		s.jsonChange(t)
-		s.keys("g", "g", "]", "h")
-		s.ed.Hook(core.HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__ask"})
+		s.keys(":")
+		s.typeText("14")
+		s.keys("enter")
+		s.ed.CallFrom("s1")
 		s.ed.Ask(core.HookAgent, "Old clients read the plain-text greeting. Keep it for them?",
 			[]string{"Yes, under GET /hello.txt", "Yes, when Accept is text/plain", "No, JSON only"})
 		s.keys("down")

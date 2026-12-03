@@ -124,11 +124,11 @@ func TestLang(t *testing.T) {
 	if got := name(); got != "json output" {
 		t.Errorf("JSON output is %q", got)
 	}
-	e.Buf.Replace(e.runs.header, e.Buf.Text.Len(), []byte("=== RUN   TestX\n"), You)
+	e.Buf.Replace(e.runs.header, e.Buf.Text.Len(), []byte("=== RUN   TestX\n"))
 	if got := name(); got != "go test output" {
 		t.Errorf("go test output is %q", got)
 	}
-	e.Buf.Replace(e.runs.header, e.Buf.Text.Len(), []byte("id  body\n"), You)
+	e.Buf.Replace(e.runs.header, e.Buf.Text.Len(), []byte("id  body\n"))
 	if got := name(); got != "" {
 		t.Errorf("a table from no rule is %q", got)
 	}

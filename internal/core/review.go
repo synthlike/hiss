@@ -9,17 +9,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/synthlike/hiss/internal/text"
 )
 
 // A review walks a change that has already landed, as a trail with a step for
 // each hunk: uncommitted changes, else the last commit, or a revision or range.
 // An agent sends one with show_review, naming the files and adding notes, or
 // the user starts one with :review. A step sits on the new text, drawn as
-// added, with its note and the lines it replaced above, like a tweaked hunk. Accepting a hunk leaves it; rejecting one puts the
-// old text back in the working tree, whatever the change was, and tells the
-// agent at once. Comments reach it the same way. The review finishes when every
+// added, with its note and the lines it replaced above. Accepting a hunk
+// leaves it; rejecting one puts the old text back in the working tree,
+// whatever the change was, and tells the agent at once. Comments reach it the same way. The review finishes when every
 // hunk is decided, or with :rf, and the agent gets a report. In a review of a
 // PR the code is the author's, so accepting a hunk marks it viewed and
 // rejecting one flags it, and neither touches the working tree.
@@ -339,6 +337,26 @@ func (e *Editor) ReviewLines() map[int]bool {
 	return lines
 }
 
+// reviewHunk accepts or rejects the review's hunk under the cursor.
+func (e *Editor) reviewHunk(accept bool, reason string) {
+	s := e.reviewStep()
+	if s == nil {
+		e.Msg = "no review hunk on this line"
+		return
+	}
+	e.decideStep(s, accept, reason)
+}
+
+// startReject opens the command line on ":hr " for the review hunk under the
+// cursor: enter rejects it, with whatever was typed as the reason.
+func (e *Editor) startReject() {
+	if e.reviewStep() == nil {
+		e.Msg = "no review hunk on this line"
+		return
+	}
+	e.Mode, e.Cmd = Command, "hr "
+}
+
 // reviewStep returns the review's hunk under the cursor, or nil.
 func (e *Editor) reviewStep() *Step {
 	if e.trail == nil || !e.trail.review {
@@ -370,7 +388,7 @@ func (e *Editor) decideStep(s *Step, accept bool, reason string) {
 		if reason != "" {
 			tell += ": " + reason
 		}
-		s.Thread = append(s.Thread, Comment{Author: You.Author, Text: tell})
+		s.Thread = append(s.Thread, Comment{Author: You, Text: tell})
 	default:
 		s.Verdict, s.Reason = Rejected, reason
 		s.Reverted = e.revertHunk(s)
@@ -385,7 +403,7 @@ func (e *Editor) decideStep(s *Step, accept bool, reason string) {
 		if reason != "" {
 			tell += ": " + reason
 		}
-		s.Thread = append(s.Thread, Comment{Author: You.Author, Text: tell})
+		s.Thread = append(s.Thread, Comment{Author: You, Text: tell})
 	}
 	msg := e.Msg
 	for i := range t.Steps {
@@ -429,7 +447,7 @@ func (e *Editor) revertHunk(s *Step) bool {
 	}
 	dirty := b.Dirty()
 	e.checkpointBuf(b)
-	e.moveCursor(b, b.Replace(start, end, []byte(old), text.Origin{}))
+	e.moveCursor(b, b.Replace(start, end, []byte(old)))
 	switch {
 	case dirty:
 	case b.Text.Len() == 0 && s.Created:
@@ -504,13 +522,4 @@ func (t *Trail) report(e *Editor) string {
 		sb.WriteString("They said: " + t.summary + "\n")
 	}
 	return sb.String()
-}
-
-// TakeReview returns what the review has for the agent since it last asked,
-// whichever session sent it, and whether the review is over.
-func (e *Editor) TakeReview() ([]Delivery, bool) {
-	if e.trail == nil || !e.trail.review {
-		return nil, true
-	}
-	return e.trailDeliveries(), e.trail.finished
 }

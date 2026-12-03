@@ -12,9 +12,8 @@ import (
 // Related highlights: with the cursor on a word, the language server's
 // document highlights for it are drawn, such as the other uses of an
 // identifier or, on func and return, the function's returns. They are asked
-// for once the cursor has rested for relatedDelay, through the sent texts as
-// for gd, so they reach into pending proposals. A move off them or any change
-// to the text clears them.
+// for once the cursor has rested for relatedDelay. A move off them or any
+// change to the text clears them.
 
 // relatedDelay is how long the cursor rests before highlights are asked for.
 var relatedDelay = 150 * time.Millisecond
@@ -25,7 +24,6 @@ type relatedState struct {
 	seq    int      // the sent text they were placed in
 	shadow [][2]int // their ranges in that text, to tell whether the cursor is still on one
 	spans  [][2]int // in the buffer, sorted
-	added  map[*Proposal][][2]int
 }
 
 // relatedKey identifies a request: the cursor at off in a sent text.
@@ -75,10 +73,7 @@ func (e *Editor) relatedKey() (relatedKey, bool) {
 		return relatedKey{}, false
 	}
 	s := b.sent[len(b.sent)-1]
-	off, ok := e.sentCursor(s)
-	if !ok {
-		return relatedKey{}, false
-	}
+	off := e.Sel.Head
 	r, _ := utf8.DecodeRune(s.text.Slice(off, min(off+utf8.UTFMax, s.text.Len())))
 	if r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) {
 		return relatedKey{}, false
@@ -112,22 +107,12 @@ func (e *Editor) askRelated(key relatedKey) {
 func (e *Editor) placeRelated(s sentText, hs []lsp.Range, utf8 bool) {
 	r := &e.related
 	r.clear()
-	r.buf, r.seq, r.added = e.Buf, s.seq, map[*Proposal][][2]int{}
+	r.buf, r.seq = e.Buf, s.seq
 	for _, h := range hs {
 		so := offset(s.text, h.Start, utf8)
 		eo := max(offset(s.text, h.End, utf8), so)
 		r.shadow = append(r.shadow, [2]int{so, eo})
-		switch sp, at := s.locate(so); {
-		case sp != nil && sp.p.Status == Pending && !sp.p.Tweaked:
-			r.added[sp.p] = append(r.added[sp.p], [2]int{at, min(at+eo-so, sp.n)})
-		case sp != nil:
-		default:
-			q, end := s.locate(eo)
-			if q != nil { // runs into a proposal: stop where it starts
-				end = q.start
-			}
-			r.spans = append(r.spans, [2]int{at, max(end, at)})
-		}
+		r.spans = append(r.spans, [2]int{so, eo})
 	}
 	slices.SortFunc(r.spans, func(x, y [2]int) int { return x[0] - y[0] })
 }
@@ -136,14 +121,6 @@ func (e *Editor) placeRelated(s sentText, hs []lsp.Range, utf8 bool) {
 func (e *Editor) Related() [][2]int {
 	if r := &e.related; r.buf == e.Buf && r.seq == e.Buf.lspSeq {
 		return r.spans
-	}
-	return nil
-}
-
-// relatedIn returns the highlighted ranges in p's new text.
-func (e *Editor) relatedIn(p *Proposal) [][2]int {
-	if r := &e.related; r.buf == p.Buf && r.seq == p.Buf.lspSeq {
-		return r.added[p]
 	}
 	return nil
 }

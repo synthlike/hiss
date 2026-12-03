@@ -12,14 +12,6 @@ import (
 	"slices"
 )
 
-// Origin says where a run of text came from.
-type Origin struct {
-	Author   string // "" for text loaded from disk, otherwise "you" or an agent name
-	Session  string // agent session, if any
-	Turn     int    // agent turn within the session
-	Proposal int    // proposal that introduced the text, 0 if none
-}
-
 type source uint8
 
 const (
@@ -28,11 +20,10 @@ const (
 )
 
 type piece struct {
-	src    source
-	start  int
-	len    int
-	lines  int // newlines in the piece
-	origin Origin
+	src   source
+	start int
+	len   int
+	lines int // newlines in the piece
 }
 
 // store is the append-only add buffer shared by every Text derived from one New.
@@ -54,14 +45,14 @@ type Text struct {
 	lines   int // newlines in the document
 }
 
-// New returns a document containing content, attributed to o.
+// New returns a document containing content.
 // The caller must not modify content afterwards.
-func New(content []byte, o Origin) Text {
+func New(content []byte) Text {
 	t := Text{orig: content, store: &store{}, size: len(content)}
 	if len(content) > 0 {
 		t.orignls = appendNewlines(nil, content, 0)
 		n := len(t.orignls)
-		t.pieces = []piece{{src: fromOrig, len: len(content), lines: n, origin: o}}
+		t.pieces = []piece{{src: fromOrig, len: len(content), lines: n}}
 		t.lines = n
 	}
 	return t
@@ -131,14 +122,14 @@ func (t Text) Slice(start, end int) []byte {
 	return out
 }
 
-// Insert inserts s at off, attributed to o.
-func (t Text) Insert(off int, s []byte, o Origin) Text { return t.Replace(off, off, s, o) }
+// Insert inserts s at off.
+func (t Text) Insert(off int, s []byte) Text { return t.Replace(off, off, s) }
 
 // Delete removes [start, end).
-func (t Text) Delete(start, end int) Text { return t.Replace(start, end, nil, Origin{}) }
+func (t Text) Delete(start, end int) Text { return t.Replace(start, end, nil) }
 
-// Replace replaces [start, end) with s, attributed to o.
-func (t Text) Replace(start, end int, s []byte, o Origin) Text {
+// Replace replaces [start, end) with s.
+func (t Text) Replace(start, end int, s []byte) Text {
 	t.check(start, end)
 	if start == end && len(s) == 0 {
 		return t
@@ -152,7 +143,7 @@ func (t Text) Replace(start, end int, s []byte, o Origin) Text {
 		st := nt.store
 		n := len(st.nls)
 		st.nls = appendNewlines(st.nls, s, len(st.data))
-		ins = piece{src: fromAdd, start: len(st.data), len: len(s), lines: len(st.nls) - n, origin: o}
+		ins = piece{src: fromAdd, start: len(st.data), len: len(s), lines: len(st.nls) - n}
 		st.data = append(st.data, s...)
 		nt.lines += ins.lines
 	}
@@ -184,7 +175,7 @@ func (t Text) Replace(start, end int, s []byte, o Origin) Text {
 
 // cut returns the part [from, to) of p.
 func (t Text) cut(p piece, from, to int) piece {
-	q := piece{src: p.src, start: p.start + from, len: to - from, origin: p.origin}
+	q := piece{src: p.src, start: p.start + from, len: to - from}
 	nls, i := t.newlines(q)
 	j, _ := slices.BinarySearch(nls[i:], q.start+q.len)
 	q.lines = j
@@ -195,7 +186,7 @@ func (t Text) cut(p piece, from, to int) piece {
 func appendMerged(ps []piece, q piece) []piece {
 	if n := len(ps); n > 0 {
 		last := &ps[n-1]
-		if last.src == q.src && last.start+last.len == q.start && last.origin == q.origin {
+		if last.src == q.src && last.start+last.len == q.start {
 			last.len += q.len
 			last.lines += q.lines
 			return ps
@@ -256,34 +247,6 @@ func (t Text) LineOf(off int) int {
 		pos += p.len
 	}
 	return line
-}
-
-// Span is a run of bytes [Start, End) with one origin.
-type Span struct {
-	Start, End int
-	Origin     Origin
-}
-
-// Spans returns the origins of [start, end), merging adjacent runs with equal origins.
-func (t Text) Spans(start, end int) []Span {
-	t.check(start, end)
-	var out []Span
-	pos := 0
-	for _, p := range t.pieces {
-		if pos >= end {
-			break
-		}
-		if pos+p.len > start {
-			s := Span{max(start, pos), min(end, pos+p.len), p.origin}
-			if n := len(out); n > 0 && out[n-1].End == s.Start && out[n-1].Origin == s.Origin {
-				out[n-1].End = s.End
-			} else {
-				out = append(out, s)
-			}
-		}
-		pos += p.len
-	}
-	return out
 }
 
 // Edit describes replacing [Start, End) with Len bytes.

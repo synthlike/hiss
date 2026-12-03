@@ -22,7 +22,7 @@ func TestCommandHints(t *testing.T) {
 	}{
 		{"w", []string{"w / write [path]", "w! / write! [path]", "wq / write-quit"}},
 		{"write-", []string{"wq / write-quit"}},
-		{"hunk-r", []string{"hr / hunk-reject [reason]", "hra / hunk-reject-all [reason]"}},
+		{"hunk-", []string{"ha / hunk-accept", "hr / hunk-reject [reason]"}},
 		{"hr why", []string{"hr / hunk-reject [reason]"}},
 		{"comment why", []string{"c / comment <text>"}},
 		{"zz", nil},

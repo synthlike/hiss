@@ -12,75 +12,37 @@ import (
 	"strings"
 )
 
-// setupSettings returns the project settings for Claude Code: hooks that
-// report agent state to hiss and permission for hiss's tools. Claude keeps its
-// own Edit and Write tools, so it works as usual when hiss isn't open. exe is
-// how the hooks run hiss.
-func setupSettings() (settings map[string]any, exe string, err error) {
-	if exe, err = os.Executable(); err != nil {
-		return nil, "", err
+// permission lets Claude Code call hiss's tools without asking.
+const permission = "mcp__hiss"
+
+// mcpCommand registers the MCP bridge with Claude Code.
+func mcpCommand() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
 	}
 	if strings.ContainsAny(exe, " '\"\\$") {
 		exe = "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
 	}
-	command := exe + " hook"
-	handler := func(async bool) []any {
-		h := map[string]any{"type": "command", "command": command, "timeout": 5}
-		if async {
-			h["async"] = true
-		}
-		return []any{h}
-	}
-	group := func(matcher string, async bool) []any {
-		g := map[string]any{"hooks": handler(async)}
-		if matcher != "" {
-			g["matcher"] = matcher
-		}
-		return []any{g}
-	}
-	settings = map[string]any{
-		"permissions": map[string]any{
-			"allow": []any{"mcp__hiss"},
-		},
-		"hooks": map[string]any{
-			"SessionStart": group("", true),
-			// Synchronous so new comments reach Claude with the prompt and right
-			// after each tool call, not a turn later.
-			"UserPromptSubmit": group("", false),
-			// Synchronous, so hiss knows which session is calling before the call arrives.
-			"PreToolUse":   group("mcp__hiss__.*", false),
-			"PostToolUse":  group("", false),
-			"Notification": group("", true),
-			// The second Stop handler waits in the background for comments and
-			// wakes Claude to answer them (exit 2 with asyncRewake).
-			"Stop": []any{map[string]any{"hooks": append(handler(true), map[string]any{
-				"type": "command", "command": exe + " hook watch", "asyncRewake": true, "timeout": 3600,
-			})}},
-			"SessionEnd": group("", true),
-		},
-	}
-	return settings, exe, nil
+	return "claude mcp add --scope user hiss -- " + exe + " mcp", nil
 }
 
-// runSetup prints the settings for the user to merge.
+// runSetup prints how to connect Claude Code to hiss.
 func runSetup(w io.Writer) error {
-	settings, exe, err := setupSettings()
+	cmd, err := mcpCommand()
 	if err != nil {
 		return err
 	}
-	out, err := encode(settings)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(os.Stderr, "# Merge into .claude/settings.json in your project (or run hiss setup --write),\n"+
-		"# and register the MCP bridge:\n#   claude mcp add --scope user hiss -- %s mcp\n", exe)
-	_, err = w.Write(out)
+	_, err = fmt.Fprintf(w, "Register the MCP bridge once:\n  %s\n"+
+		"and allow its tools in a project with hiss setup --write, or by adding %q to\n"+
+		"permissions.allow in .claude/settings.json.\n", cmd, permission)
 	return err
 }
 
-// runSetupWrite merges the settings into root/.claude/settings.json.
+// runSetupWrite allows hiss's tools in root/.claude/settings.json, and removes
+// the hooks earlier versions of hiss added there.
 func runSetupWrite(root string, log io.Writer) error {
-	settings, exe, err := setupSettings()
+	cmd, err := mcpCommand()
 	if err != nil {
 		return err
 	}
@@ -95,7 +57,7 @@ func runSetupWrite(root string, log io.Writer) error {
 			return fmt.Errorf("%s isn't valid JSON, so it was left alone: %w", path, err)
 		}
 	}
-	if err := mergeSettings(cur, settings); err != nil {
+	if err := mergeSettings(cur); err != nil {
 		return fmt.Errorf("%s was left alone: %w", path, err)
 	}
 	out, err := encode(cur)
@@ -113,7 +75,7 @@ func runSetupWrite(root string, log io.Writer) error {
 		}
 		fmt.Fprintf(log, "updated %s\n", path)
 	}
-	fmt.Fprintf(log, "register the MCP bridge once, if you haven't:\n  claude mcp add --scope user hiss -- %s mcp\n", exe)
+	fmt.Fprintf(log, "register the MCP bridge once, if you haven't:\n  %s\n", cmd)
 	return nil
 }
 
@@ -127,33 +89,36 @@ func encode(v any) ([]byte, error) {
 	return b.Bytes(), err
 }
 
-// hissHook matches the command of a hook that runs hiss, wherever it's
-// installed and whatever the binary's suffix (hiss-dev, hiss.test).
+// hissHook matches the command of a hook that earlier versions of hiss
+// added, wherever it was installed and whatever the binary's suffix.
 var hissHook = regexp.MustCompile(`(^|/)hiss[^/ ']*'? hook( watch)?$`)
 
-// mergeSettings adds hiss's permissions and hooks to cur, keeping everything
-// else. hiss's earlier hooks are replaced, so running it again, or after
-// moving the binary, leaves one copy.
-func mergeSettings(cur, hiss map[string]any) error {
+// mergeSettings allows hiss's tools in cur and drops hiss's old hooks,
+// keeping everything else.
+func mergeSettings(cur map[string]any) error {
 	perms, err := object(cur, "permissions")
 	if err != nil {
 		return err
 	}
 	allow, _ := perms["allow"].([]any)
-	for _, p := range hiss["permissions"].(map[string]any)["allow"].([]any) {
-		if !slices.Contains(allow, p) {
-			allow = append(allow, p)
-		}
+	if !slices.Contains(allow, any(permission)) {
+		allow = append(allow, permission)
 	}
 	perms["allow"] = allow
-	hooks, err := object(cur, "hooks")
-	if err != nil {
-		return err
+	hooks, ok := cur["hooks"].(map[string]any)
+	if !ok {
+		return nil
 	}
-	for event, groups := range hiss["hooks"].(map[string]any) {
-		existing, _ := hooks[event].([]any)
-		kept := slices.DeleteFunc(slices.Clone(existing), isHissGroup)
-		hooks[event] = append(kept, groups.([]any)...)
+	for event, groups := range hooks {
+		existing, _ := groups.([]any)
+		if kept := slices.DeleteFunc(slices.Clone(existing), isHissGroup); len(kept) > 0 {
+			hooks[event] = kept
+		} else {
+			delete(hooks, event)
+		}
+	}
+	if len(hooks) == 0 {
+		delete(cur, "hooks")
 	}
 	return nil
 }

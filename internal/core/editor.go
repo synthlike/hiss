@@ -28,8 +28,8 @@ const (
 
 func (m Mode) String() string { return [...]string{"NOR", "INS", "SEL", "CMD", "FND"}[m] }
 
-// You is the origin of text typed by the user.
-var You = text.Origin{Author: "you"}
+// You is the author of the user's comments.
+const You = "you"
 
 // Selection runs from Anchor to Head; Head is where the cursor is. Outside
 // Insert mode it includes the character under the head, as in Helix.
@@ -78,12 +78,8 @@ type Editor struct {
 	// language servers use it to hand results back.
 	Post func(func(*Editor))
 
-	goal      int  // preferred column for vertical moves, -1 if none
-	row       int  // n>0: the cursor is on the n-th proposed line below its hunk
-	rowSet    bool // a vertical move set row during the current key
+	goal      int // preferred column for vertical moves, -1 if none
 	register  string
-	proposals map[int]*Proposal
-	nextID    int
 	sessions  map[string]*Session
 	compl     *completion      // the : line's argument completion, while stepping through it
 	cmdFiles  []string         // the project's files, listed once per : line for completion
@@ -107,14 +103,12 @@ type Editor struct {
 	installed map[string]bool       // language servers looked up on PATH, by name
 	related   relatedState
 	runs      runState
-	persist   persist
-	useSeq    int            // bumped each time a buffer is used; see Buffer.used
-	closed    map[string]int // by path: the version a closed buffer's file reopens at
+	useSeq    int // bumped each time a buffer is used; see Buffer.used
 }
 
 func New(b *Buffer) *Editor {
 	b.shown = true
-	return &Editor{Bufs: []*Buffer{b}, Buf: b, goal: -1, proposals: map[int]*Proposal{},
+	return &Editor{Bufs: []*Buffer{b}, Buf: b, goal: -1,
 		sessions: map[string]*Session{}, now: time.Now, started: time.Now(), histAt: -1}
 }
 
@@ -127,12 +121,7 @@ func (e *Editor) Resize(width, height int) {
 // HandleKey applies one key, named like "j", "C-s", "A-x", "esc", "enter", "left".
 func (e *Editor) HandleKey(k string) {
 	e.Msg = ""
-	sel, buf := e.Sel, e.Buf
-	e.rowSet = false
 	defer func() {
-		if !e.rowSet && (e.Sel != sel || e.Buf != buf) {
-			e.row = 0 // any other motion or edit leaves the proposed lines
-		}
 		e.scroll()
 		e.openQuestion() // a question that arrived while the user was busy
 	}()
@@ -158,7 +147,7 @@ func (e *Editor) HandleKey(k string) {
 	case e.Mode == Search:
 		e.searchKey(k)
 	default:
-		if f, ok := normalKeys[k]; ok && e.beforeKey(k) {
+		if f, ok := normalKeys[k]; ok {
 			f(e)
 		}
 	}
@@ -243,7 +232,6 @@ func jumpMenu(dir int) Menu {
 		key, desc string
 		jump      func(*Editor, int)
 	}{
-		{"h", "hunk", (*Editor).jumpHunk},
 		{"s", "step", (*Editor).stepTrail},
 		{"d", "diagnostic", (*Editor).jumpDiag},
 		{"r", "run", (*Editor).stepRun},
@@ -262,8 +250,6 @@ var matchMenu = Menu{Title: "match", Items: []MenuItem{
 var spaceMenu = Menu{Title: "space", Items: []MenuItem{
 	{"f", "files", (*Editor).openFilePicker},
 	{"b", "buffers", (*Editor).openBufferPicker},
-	{"h", "hunks", (*Editor).openHunkPicker},
-	{"g", "changes", (*Editor).openChangePicker},
 	{"t", "steps", (*Editor).openTrailPicker},
 	{"s", "symbols", (*Editor).openSymbolPicker},
 	{"n", "notes", (*Editor).openNotePicker},
@@ -464,7 +450,7 @@ func (e *Editor) shortPath(path string) string {
 
 // edit replaces [start, end) with s as the user and leaves the cursor after s.
 func (e *Editor) edit(start, end int, s string) {
-	e.Buf.Replace(start, end, []byte(s), You)
+	e.Buf.Replace(start, end, []byte(s))
 	e.Sel = Selection{start + len(s), start + len(s)}
 	e.goal = -1
 }
@@ -501,7 +487,7 @@ func (e *Editor) paste(after bool) {
 	if after {
 		at = to
 	}
-	e.Buf.Replace(at, at, []byte(e.register), You)
+	e.Buf.Replace(at, at, []byte(e.register))
 	e.Sel = Selection{at, e.prevRune(at + len(e.register))}
 }
 
@@ -536,7 +522,6 @@ func (e *Editor) undoOnce() {
 	}
 	b.redo = append(b.redo, snapshot{b.Text, e.Sel})
 	e.restore(&b.undo)
-	e.untweakUndone()
 }
 
 func (e *Editor) redoOnce() {
@@ -546,7 +531,6 @@ func (e *Editor) redoOnce() {
 		return
 	}
 	b.undo = append(b.undo, snapshot{b.Text, e.Sel})
-	e.retweakRedone()
 	e.restore(&b.redo)
 }
 
@@ -595,7 +579,7 @@ func (e *Editor) OpenBuffer(path string) (*Buffer, error) {
 		e.use(b)
 		return b, nil
 	}
-	b, err := e.Load(path)
+	b, err := Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -606,3 +590,26 @@ func (e *Editor) OpenBuffer(path string) (*Buffer, error) {
 	e.use(b)
 	return b, nil
 }
+
+// checkpointBuf records b's state for undo, whether or not it is on screen.
+func (e *Editor) checkpointBuf(b *Buffer) {
+	sel := b.sel
+	if b == e.Buf {
+		sel = e.Sel
+	}
+	b.undo, b.redo = append(b.undo, snapshot{b.Text, sel}), nil
+}
+
+// moveCursor keeps b's cursor in the text through edit ed.
+func (e *Editor) moveCursor(b *Buffer, ed text.Edit) {
+	sel := &b.sel
+	if b == e.Buf {
+		sel = &e.Sel
+	}
+	sel.Anchor, sel.Head = ed.Map(sel.Anchor, false), ed.Map(sel.Head, false)
+}
+
+// RefreshVisible rereads the visible buffer's file if it changed on disk and
+// the buffer has no unsaved changes, as when an agent edits it with its own
+// tools. Other buffers are reread when they are shown.
+func (e *Editor) RefreshVisible() { e.refresh(e.Buf) }

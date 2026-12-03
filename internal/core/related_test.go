@@ -77,22 +77,6 @@ func TestRelatedClearedByEdits(t *testing.T) {
 	}
 }
 
-func TestRelatedInProposal(t *testing.T) {
-	e := newGoEditor(t, "package a\n\nfunc f(x int) int {\n\treturn 0\n}\n")
-	f, run := relatedLSP(t, e)
-	p := propose(t, e, "\treturn 0", "\treturn x")
-	f.hls = []lsp.Range{rng(2, 7, 8), rng(3, 8, 9)} // the parameter and its use in the proposal
-	e.setHead(18)
-	settle(e, run)
-	if got := e.Related(); len(got) != 1 || got[0] != [2]int{18, 19} {
-		t.Errorf("Related() = %v", got)
-	}
-	h := e.hunk(p)
-	if len(h.Related) != 1 || h.Related[0] != (AddedSpan{0, 8, 9}) {
-		t.Errorf("hunk highlights %+v, want the x on its proposed line", h.Related)
-	}
-}
-
 func TestRelatedLateAnswerDropped(t *testing.T) {
 	e := newGoEditor(t, "package a\n\nfunc f(x int) int { return x }\n")
 	f, run := relatedLSP(t, e)
@@ -106,22 +90,5 @@ func TestRelatedLateAnswerDropped(t *testing.T) {
 	run() // the answer arrives after the move
 	if len(e.Related()) != 0 {
 		t.Error("a late answer was drawn")
-	}
-}
-
-// A new file's proposal inserts all of its text at offset 0, so the proposed
-// lines start where the insertion does, not after it.
-func TestRelatedOnNewFileProposal(t *testing.T) {
-	e := newGoEditor(t, "")
-	f, run := relatedLSP(t, e)
-	src := "package a\n\nfunc f(x int) int { return x }\n"
-	if _, err := e.WriteFile("claude", e.Buf.Path, src, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	keys(e, "j j j") // the third proposed line
-	e.goal = 7       // on x
-	settle(e, run)
-	if len(f.asked) != 1 || f.asked[0] != (lsp.Position{Line: 2, Character: 7}) {
-		t.Errorf("asked about %+v, want 2:7", f.asked)
 	}
 }

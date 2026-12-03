@@ -57,7 +57,7 @@ func (e *Editor) OutLang() *syntax.Lang {
 // OutText returns *out*'s text, empty before anything has run.
 func (e *Editor) OutText() text.Text {
 	if e.runs.out == nil {
-		return text.New(nil, text.Origin{})
+		return text.New(nil)
 	}
 	return e.runs.out.Text
 }

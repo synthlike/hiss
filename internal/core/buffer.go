@@ -23,13 +23,11 @@ type Buffer struct {
 	output  bool      // a run's output (*out*): not a file, never unsaved
 	disk    diskState // the file as hiss last read or wrote it
 
-	log     []logged    // the latest edits, for checking proposals against old versions
-	logFrom int         // the log holds every edit after this version
-	pending []*Proposal // pending proposals, kept in step with edits
-	applied []*Proposal // proposals applied without review, likewise
-	anchors []*anchor   // offsets other things point at, kept in step with edits
+	log     []logged  // the latest edits, for placing diagnostics sent for older versions
+	logFrom int       // the log holds every edit after this version
+	anchors []*anchor // offsets other things point at, kept in step with edits
 
-	diags   []*Diag    // the language server's latest outside pending proposals, by start
+	diags   []*Diag    // the language server's latest, by start
 	lspOpen bool       // the language server has the buffer open
 	lspName string     // that server's name, once open
 	lspKey  string     // syncKey when last sent
@@ -51,7 +49,7 @@ type logged struct {
 
 // Scratch returns an empty buffer without a file; :w <path> gives it one.
 func Scratch() *Buffer {
-	return &Buffer{Name: "[scratch]", Text: text.New(nil, text.Origin{})}
+	return &Buffer{Name: "[scratch]", Text: text.New(nil)}
 }
 
 // Open reads path into a buffer. A missing file gives an empty buffer.
@@ -64,7 +62,7 @@ func Open(path string) (*Buffer, error) {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	b := &Buffer{Path: abs, Name: path, Text: text.New(data, text.Origin{})}
+	b := &Buffer{Path: abs, Name: path, Text: text.New(data)}
 	b.disk = diskState{err == nil, sha256.Sum256(data)}
 	return b, nil
 }
@@ -98,20 +96,16 @@ func (b *Buffer) changedOnDisk() string {
 	return ""
 }
 
-// PendingCount returns the number of pending proposals in the buffer.
-func (b *Buffer) PendingCount() int { return len(b.pending) }
-
 // Dirty reports whether the buffer has changes not written to disk.
 func (b *Buffer) Dirty() bool { return !b.output && b.Version != b.saved }
 
 // Replace edits the buffer and returns the edit for mapping positions.
-// Pending proposals whose text the edit touches become stale, unless tweaked.
-func (b *Buffer) Replace(start, end int, s []byte, o text.Origin) text.Edit {
+func (b *Buffer) Replace(start, end int, s []byte) text.Edit {
 	e := text.Edit{Start: start, End: end, Len: len(s)}
 	if start == end && len(s) == 0 {
 		return e
 	}
-	b.Text = b.Text.Replace(start, end, s, o)
+	b.Text = b.Text.Replace(start, end, s)
 	b.record(e)
 	return e
 }
@@ -157,54 +151,10 @@ func (b *Buffer) record(e text.Edit) {
 	for _, a := range b.anchors {
 		a.off = e.Map(a.off, false) // text typed at an anchor goes after it
 	}
-	for _, p := range b.applied {
-		p.trackApplied(e.Start, e.End, e.Len)
-	}
-	keep := b.pending[:0]
-	for _, p := range b.pending {
-		switch {
-		case p.Tweaked && e.Start == p.End && p.End > p.Start && b.Text.Slice(p.End-1, p.End)[0] == '\n':
-			// the start of the line after the proposal: not part of it
-		case p.Tweaked && e.Start <= p.End && e.End >= p.Start: // the user is editing the proposal itself
-			p.Start, p.End = min(p.Start, e.Start), max(p.End, e.End)+e.Len-(e.End-e.Start)
-		case overlaps(e.Start, e.End, p.Start, p.End):
-			p.Status, p.Reason = Stale, userEdited
-			continue
-		case e.End <= p.Start:
-			d := e.Len - (e.End - e.Start)
-			p.Start, p.End = p.Start+d, p.End+d
-		}
-		keep = append(keep, p)
-	}
-	clear(b.pending[len(keep):])
-	b.pending = keep
 }
 
-// maxLog is how many edits a buffer's log keeps at least. Checking against
-// an older version is refused: the agent re-reads. Checks cost up to the
-// square of the log's length, so it's kept short.
+// maxLog is how many edits a buffer's log keeps at least.
 const maxLog = 1000
-
-// knows reports whether the log has every edit since version.
-func (b *Buffer) knows(version int) bool { return version >= b.logFrom }
-
-// ChangedSince reports whether any edit after version touched [start, end) of
-// the current text. Version must be one the log knows.
-func (b *Buffer) ChangedSince(version, start, end int) bool {
-	for i, l := range b.log {
-		if l.version <= version {
-			continue
-		}
-		a, z := l.edit.Start, l.edit.Start+l.edit.Len
-		for _, later := range b.log[i+1:] {
-			a, z = later.edit.Map(a, false), later.edit.Map(z, true)
-		}
-		if overlaps(a, z, start, end) {
-			return true
-		}
-	}
-	return false
-}
 
 // mapFrom maps an offset in the text at version to the current text. For a
 // version older than the log, it maps through the edits the log still has:
@@ -216,20 +166,6 @@ func (b *Buffer) mapFrom(version, off int, after bool) int {
 		}
 	}
 	return off
-}
-
-// overlaps reports whether range [a, b) touches [s, e). An empty range is a
-// point: it touches a range it falls strictly inside, or an equal point.
-func overlaps(a, b, s, e int) bool {
-	switch {
-	case a == b && s == e:
-		return a == s
-	case a == b:
-		return s < a && a < e
-	case s == e:
-		return a < s && s < b
-	}
-	return a < e && b > s
 }
 
 // Refresh rereads the file if it has changed on disk and the buffer has no
@@ -253,7 +189,7 @@ func (b *Buffer) reload() (text.Edit, bool) {
 		b.synced(data, true)
 		return text.Edit{}, false
 	}
-	e := b.Restore(text.New(data, text.Origin{}))
+	e := b.Restore(text.New(data))
 	b.synced(data, true)
 	return e, true
 }

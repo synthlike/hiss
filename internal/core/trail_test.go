@@ -16,7 +16,7 @@ func TestTrail(t *testing.T) {
 	if err := os.WriteFile(other, []byte("g\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.Hook(HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__show_trail"})
+	e.CallFrom("s1")
 	if err := e.ShowTrail("claude", "tour", []StepInput{
 		{Path: f.Path, Line: 2, Note: "b matters"},
 		{Path: other, Line: 1, Note: "then\n\ng"},
@@ -51,8 +51,8 @@ func TestTrail(t *testing.T) {
 
 	keys(e, "[ s")
 	e.execute("comment why b?")
-	ds := e.SessionComments("s1")
-	if len(ds) != 1 || ds[0].Step == nil || ds[0].Step.N != 1 || len(e.SessionComments("s1")) != 0 {
+	ds := sessionComments(e, "s1")
+	if len(ds) != 1 || ds[0].Step == nil || ds[0].Step.N != 1 || len(sessionComments(e, "s1")) != 0 {
 		t.Errorf("deliveries = %+v", ds)
 	}
 	if err := e.ReplyStep("claude", 1, "because"); err != nil {

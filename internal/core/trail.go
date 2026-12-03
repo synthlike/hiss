@@ -329,13 +329,37 @@ func (e *Editor) ReplyStep(agent string, n int, text string) error {
 	return nil
 }
 
-// takeTrailComments returns the user's new comments on the session's trail
-// and marks them delivered.
-func (e *Editor) takeTrailComments(session string) []Delivery {
-	if e.trail == nil || e.trail.Session != session {
-		return nil
+// News is what await_review hands an agent: the user's new comments on what
+// it shared and how a review ended, a run the user shared, and what of its
+// own is on screen.
+type News struct {
+	Comments []Delivery
+	Run      *RunReport
+	Showing  string // "trail" or "review"; "" when nothing the agent shared is shown
+	Finished bool   // the review is over
+}
+
+// TakeNews returns the calling session's news and marks it delivered. A
+// trail or review with no session (a hand-started :rv with no agent yet, or
+// an agent without sessions) counts as the caller's.
+func (e *Editor) TakeNews() News {
+	id := ""
+	if s := e.Caller(); s != nil {
+		id = s.ID
 	}
-	return e.trailDeliveries()
+	n := News{Run: e.TakeRun(id)}
+	t := e.trail
+	if t == nil || t.Session != "" && id != "" && t.Session != id {
+		return n
+	}
+	if t.Session == "" {
+		t.Session = id // its comments go to this agent from now on
+	}
+	n.Comments, n.Showing = e.trailDeliveries(), "trail"
+	if t.review {
+		n.Showing, n.Finished = "review", t.finished
+	}
+	return n
 }
 
 // trailDeliveries returns the trail's undelivered comments, then a finished
@@ -345,7 +369,7 @@ func (e *Editor) trailDeliveries() []Delivery {
 	var out []Delivery
 	for _, s := range t.Steps {
 		for i := range s.Thread {
-			if c := &s.Thread[i]; c.Author == You.Author && !c.delivered {
+			if c := &s.Thread[i]; c.Author == You && !c.delivered {
 				c.delivered = true
 				d := Delivery{Step: s, Text: c.Text}
 				if t.review {

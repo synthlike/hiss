@@ -1,4 +1,5 @@
-// Command hiss is a modal terminal editor for reviewing AI agents' edits.
+// Command hiss is a modal terminal editor where AI agents walk you through code
+// and send their work for review.
 package main
 
 import (
@@ -6,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -32,10 +32,9 @@ func version() string {
 
 const usage = `usage:
   hiss [file]           edit a file, or start with an empty buffer
-  hiss setup [--write]  print Claude Code settings that route edits through hiss,
-                        or merge them into .claude/settings.json in this project
+  hiss setup [--write]  print how to connect Claude Code to hiss, or allow hiss's
+                        tools in .claude/settings.json in this project
   hiss mcp              serve MCP on stdio for the hiss running in this project
-  hiss hook             forward a Claude Code hook event (JSON on stdin) to hiss
   hiss version          print the version`
 
 func main() {
@@ -43,10 +42,9 @@ func main() {
 	switch args := os.Args[1:]; {
 	case len(args) == 1 && args[0] == "mcp":
 		err = runMCP()
-	case len(args) == 1 && args[0] == "hook":
-		runHook(os.Stdin, os.Stdout)
-	case len(args) == 2 && args[0] == "hook" && args[1] == "watch":
-		os.Exit(runWatch(os.Stdin, os.Stderr))
+	case len(args) >= 1 && args[0] == "hook":
+		// Hooks from an older hiss setup: do nothing, successfully, so they
+		// never block a prompt or a tool call. hiss setup --write removes them.
 	case len(args) == 1 && args[0] == "setup":
 		err = runSetup(os.Stdout)
 	case len(args) == 2 && args[0] == "setup" && args[1] == "--write":
@@ -123,13 +121,12 @@ func runEditor(path string) error {
 	return nil
 }
 
-// listen listens for agents. The first hiss in a project takes its socket and
-// keeps pending proposals across restarts. Another one listens beside it, and
-// serves the agent sessions that start after it opened.
+// listen listens for agents. The first hiss in a project takes its socket;
+// another one listens beside it, and serves the agent sessions that first
+// call after it opened.
 func listen(sock string, ed *core.Editor) (net.Listener, error) {
 	ln, err := rpc.Listen(sock)
 	if err == nil {
-		ed.RestoreProposals()
 		return ln, nil
 	}
 	if !errors.Is(err, rpc.ErrServing) {
@@ -137,8 +134,7 @@ func listen(sock string, ed *core.Editor) (net.Listener, error) {
 	}
 	ln, err = rpc.Listen(rpc.ExtraSocketPath(sock))
 	if err == nil {
-		ed.Msg = "another hiss has this project: agent sessions started from now on pair with this one " +
-			"(its pending proposals aren't kept across restarts)"
+		ed.Msg = "another hiss has this project: agent sessions that start from now on pair with this one"
 	}
 	return ln, err
 }
@@ -190,41 +186,4 @@ func runMCP() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	return s.Run(ctx, &mcp.StdioTransport{})
-}
-
-// runHook forwards a hook event to the editor. If the user has commented on
-// the session's proposals, it prints them as context for Claude Code to show
-// the agent right away. It never fails: hooks must not get in Claude Code's
-// way, and hiss may simply not be running.
-func runHook(stdin io.Reader, stdout io.Writer) {
-	data, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
-	if err != nil {
-		return
-	}
-	var in struct {
-		Cwd       string `json:"cwd"`
-		Event     string `json:"hook_event_name"`
-		SessionID string `json:"session_id"`
-	}
-	if json.Unmarshal(data, &in) != nil {
-		return
-	}
-	if in.Cwd == "" {
-		in.Cwd, _ = os.Getwd()
-	}
-	sock, err := rpc.SocketPath(rpc.Root(in.Cwd))
-	if err != nil {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	raw, err := rpc.Call(ctx, rpc.Pick(ctx, sock, in.SessionID), rpc.Request{Tool: "hook", Args: data})
-	var out tools.HookOut
-	if err != nil || json.Unmarshal(raw, &out) != nil || out.Text() == "" {
-		return
-	}
-	json.NewEncoder(stdout).Encode(map[string]any{"hookSpecificOutput": map[string]any{
-		"hookEventName":     in.Event,
-		"additionalContext": out.Text(),
-	}})
 }

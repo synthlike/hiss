@@ -30,7 +30,7 @@ func TestJumpsFollowEdits(t *testing.T) {
 	e := newEditor(t, "a\nb\nc\nd\n")
 	e.Sel = Selection{2, 2} // on "b"
 	e.execute("4")
-	e.Buf.Replace(0, 0, []byte("x\n"), You)
+	e.Buf.Replace(0, 0, []byte("x\n"))
 	keys(e, "C-o")
 	if l, _ := e.Cursor(); l != 2 || e.Sel.Head != 4 {
 		t.Errorf("C-o went to line %d (offset %d), want the moved \"b\"", l, e.Sel.Head)

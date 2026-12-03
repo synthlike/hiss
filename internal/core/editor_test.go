@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/synthlike/hiss/internal/text"
 )
 
 func newEditor(t *testing.T, content string) *Editor {
@@ -69,7 +67,7 @@ func TestScrollFollowsCursor(t *testing.T) {
 
 func TestQuitAndSave(t *testing.T) {
 	e := newEditor(t, "hi\n")
-	e.Buf.Replace(0, 0, []byte("oh "), text.Origin{Author: "you"})
+	e.Buf.Replace(0, 0, []byte("oh "))
 	keys(e, ": q enter")
 	if e.Quit || !strings.Contains(e.Msg, "unsaved") {
 		t.Fatalf("quit with unsaved changes: Quit=%v Msg=%q", e.Quit, e.Msg)
@@ -104,7 +102,7 @@ func TestSaveCreatesDirectories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Replace(0, 0, []byte("package pkg\n"), You)
+	b.Replace(0, 0, []byte("package pkg\n"))
 	if err := b.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +126,7 @@ func TestSaveKeepsOutsideChanges(t *testing.T) {
 	if err := os.WriteFile(path, []byte("outside\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e.Buf.Replace(0, 0, []byte("mine "), You)
+	e.Buf.Replace(0, 0, []byte("mine "))
 	e.execute("w")
 	if !strings.Contains(e.Msg, "changed on disk") || readFile(t, path) != "outside\n" || !e.Buf.Dirty() {
 		t.Fatalf(":w: msg %q, file %q, dirty %v", e.Msg, readFile(t, path), e.Buf.Dirty())
@@ -137,7 +135,7 @@ func TestSaveKeepsOutsideChanges(t *testing.T) {
 	if got := readFile(t, path); got != "mine one\n" || e.Buf.Dirty() {
 		t.Fatalf(":w!: file %q, dirty %v", got, e.Buf.Dirty())
 	}
-	e.Buf.Replace(0, 0, []byte("again "), You) // what was written is known now
+	e.Buf.Replace(0, 0, []byte("again ")) // what was written is known now
 	if err := e.Buf.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +147,7 @@ func TestSaveAfterTouch(t *testing.T) {
 	if err := os.Chtimes(e.Buf.Path, later, later); err != nil {
 		t.Fatal(err)
 	}
-	e.Buf.Replace(0, 0, []byte("x"), You)
+	e.Buf.Replace(0, 0, []byte("x"))
 	if err := e.Buf.Save(); err != nil {
 		t.Fatalf("same bytes, new mtime: %v", err)
 	}
@@ -173,7 +171,7 @@ func TestSaveFileCreatedMeanwhile(t *testing.T) {
 	if err := os.WriteFile(b.Path, []byte("theirs\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	b.Replace(0, 0, []byte("mine\n"), You)
+	b.Replace(0, 0, []byte("mine\n"))
 	if err := b.Save(); err == nil || readFile(t, b.Path) != "theirs\n" {
 		t.Fatalf("err %v, file %q", err, readFile(t, b.Path))
 	}
@@ -198,7 +196,7 @@ func TestSaveAsExistingFile(t *testing.T) {
 
 func TestReloadFile(t *testing.T) {
 	e := newEditor(t, "one\ntwo\n")
-	e.Buf.Replace(0, 0, []byte("mine "), You)
+	e.Buf.Replace(0, 0, []byte("mine "))
 	if err := os.WriteFile(e.Buf.Path, []byte("outside\ntwo\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +225,7 @@ func TestFocusRefreshesCleanBuffers(t *testing.T) {
 		t.Errorf("cursor on %q", got)
 	}
 
-	e.Buf.Replace(0, 0, []byte("mine "), You) // unsaved changes are kept
+	e.Buf.Replace(0, 0, []byte("mine ")) // unsaved changes are kept
 	if err := os.WriteFile(e.Buf.Path, []byte("outside\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -306,17 +304,6 @@ func TestEmptyDeleteStaysClean(t *testing.T) {
 	}
 }
 
-func TestUndoRestoresAuthorship(t *testing.T) {
-	e := newEditor(t, "abc\n")
-	claude := text.Origin{Author: "claude"}
-	e.Buf.Replace(0, 3, []byte("xyz"), claude)
-	keys(e, "x d u")
-	spans := e.Buf.Text.Spans(0, e.Buf.Text.Len())
-	if len(spans) == 0 || spans[0].Origin != claude {
-		t.Errorf("spans after undo = %v", spans)
-	}
-}
-
 func TestWordSelection(t *testing.T) {
 	e := newEditor(t, "foo.bar  baz\n")
 	cases := []struct {
@@ -375,4 +362,21 @@ func TestOpenFileClosesUntouchedScratch(t *testing.T) {
 	if e.Buf.Path != path || len(e.Bufs) != 1 {
 		t.Errorf("buf=%q bufs=%d msg=%q", e.Buf.Path, len(e.Bufs), e.Msg)
 	}
+}
+
+func projectEditor(t *testing.T, content string) *Editor {
+	t.Helper()
+	e := newEditor(t, content)
+	e.Root = filepath.Dir(e.Buf.Path)
+	return e
+}
+
+// turn makes session the caller of hiss tools.
+func turn(e *Editor, session string) { e.CallFrom(session) }
+
+// sessionComments returns what session's agent hasn't been told yet, as
+// await_review would hand it over.
+func sessionComments(e *Editor, session string) []Delivery {
+	e.CallFrom(session)
+	return e.TakeNews().Comments
 }

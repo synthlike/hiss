@@ -51,16 +51,18 @@ func TestCloseBuffer(t *testing.T) {
 func TestCloseBufferRefuses(t *testing.T) {
 	e := newEditor(t, "a\n")
 	openFiles(t, e, 1)
-	e.Buf.Replace(0, 0, []byte("x"), You)
+	e.Buf.Replace(0, 0, []byte("x"))
 	e.execute("bc")
 	if !slices.Contains(e.Bufs, e.Buf) || !strings.Contains(e.Msg, "unsaved changes") {
 		t.Errorf(":bc on a dirty buffer: msg %q", e.Msg)
 	}
 	e.execute("w")
-	propose(t, e, "xa", "y")
+	if err := e.ShowTrail("claude", "tour", []StepInput{{Path: e.Buf.Path, Line: 1}}); err != nil {
+		t.Fatal(err)
+	}
 	e.execute("bc")
-	if !slices.Contains(e.Bufs, e.Buf) || !strings.Contains(e.Msg, "1 pending hunk") {
-		t.Errorf(":bc with a pending hunk: msg %q", e.Msg)
+	if !slices.Contains(e.Bufs, e.Buf) || !strings.Contains(e.Msg, "trail steps") {
+		t.Errorf(":bc with a trail step: msg %q", e.Msg)
 	}
 }
 
@@ -80,38 +82,13 @@ func TestCloseIdle(t *testing.T) {
 	bs := openFiles(t, e, maxIdle+3)
 	e.SwitchTo(bs[0]) // seen: stays
 	e.SwitchTo(e.Bufs[0])
-	if _, err := e.ProposeEdit("claude", bs[1].Path, "x", "y", false, nil, ""); err != nil {
-		t.Fatal(err)
-	}
+	e.trail = &Trail{Steps: []*Step{{Buf: bs[1], at: bs[1].anchor(0)}}}
 	e.CloseIdle()
-	// Idle are bs[1:] less bs[1], which has a pending proposal: maxIdle+1 of
-	// them, so the oldest, bs[2], is closed.
+	// Idle are bs[1:] less bs[1], which has a trail step: maxIdle+1 of them,
+	// so the oldest, bs[2], is closed.
 	for i, b := range bs {
 		if open := slices.Contains(e.Bufs, b); open == (i == 2) {
 			t.Errorf("%s open = %v", b.Name, open)
 		}
-	}
-}
-
-func TestReopenedBufferRefusesOldVersions(t *testing.T) {
-	e := newEditor(t, "a\n")
-	b := openFiles(t, e, 1)[0]
-	e.SwitchTo(b)
-	b.Replace(0, 0, []byte("y"), You)
-	e.execute("w")
-	old := b.Version
-	e.execute("bc")
-	base := old
-	_, err := e.ProposeEdit("claude", b.Path, "yx", "z", false, &base, "")
-	if err == nil || !strings.Contains(err.Error(), "re-read") {
-		t.Errorf("base version %d from before the close: err %v", base, err)
-	}
-	r, err := e.Load(b.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	base = r.Version
-	if _, err := e.ProposeEdit("claude", b.Path, "yx", "z", false, &base, ""); err != nil {
-		t.Errorf("base version %d read after the close: %v", base, err)
 	}
 }

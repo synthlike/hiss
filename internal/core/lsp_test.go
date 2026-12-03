@@ -81,7 +81,7 @@ func newGoEditor(t *testing.T, content string) *Editor {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Text = text.New([]byte(content), text.Origin{})
+	b.Text = text.New([]byte(content))
 	e := New(b)
 	e.Resize(80, 10)
 	return e
@@ -204,77 +204,6 @@ func TestDiagAtCursorAndJumps(t *testing.T) {
 	keys(e, "C-o")
 	if line, _ := e.Cursor(); line != 0 {
 		t.Errorf("C-o after [d went to line %d, want 0", line)
-	}
-}
-
-func TestDiagnosticsOnPendingHunks(t *testing.T) {
-	e := newGoEditor(t, "package a\n\nfunc f() {}\n\nvar v = w\n")
-	f, diags := fakeLSP(t, e)
-	ps, err := e.ProposeEdit("claude", e.Buf.Path, "func f() {}", "func f() {\n\tx()\n}", false, nil, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.SyncLSP()
-	shadow := "package a\n\nfunc f() {\n\tx()\n}\n\nvar v = w\n"
-	if got := f.sent[0].text; got != shadow {
-		t.Fatalf("the server got %q, want the text with the proposal applied", got)
-	}
-	if _, fresh, _ := e.Diagnostics(e.Buf.Path); fresh {
-		t.Error("fresh before the server answered")
-	}
-	(*diags)(lsp.Diagnostics{Path: e.Buf.Path, Version: 1, UTF8: true, Diags: []lsp.Diagnostic{
-		{Range: at(3, 1), Severity: lsp.Error, Message: "undefined: x"},
-		{Range: at(6, 8), Severity: lsp.Error, Message: "undefined: w"}}})
-
-	if got := e.Buf.Diags(); len(got) != 1 || diagText(e, got[0]) != "w" {
-		t.Fatalf("buffer diagnostics %+v, want one on w, placed in the text without the proposal", got)
-	}
-	h := e.Hunks()[0]
-	if len(h.AddedDiags) != 1 || h.AddedDiags[0].Row != 1 || h.AddedDiags[0].Start != 1 || h.AddedDiags[0].End != 2 {
-		t.Fatalf("hunk diagnostics %+v, want one on x in the second proposed line", h.AddedDiags)
-	}
-	if errs, _ := e.Buf.DiagCounts(); errs != 2 {
-		t.Errorf("DiagCounts() errors = %d, want 2", errs)
-	}
-	keys(e, "] h")
-	if d := e.DiagAtCursor(); d != nil {
-		t.Errorf("on the hunk's old line: %+v, want none", d)
-	}
-	keys(e, "j j") // onto the second proposed line
-	if d := e.DiagAtCursor(); d == nil || d.Message != "undefined: x" {
-		t.Errorf("on the proposed line: %+v, want undefined: x", d)
-	}
-
-	ds, fresh, err := e.Diagnostics(e.Buf.Path)
-	if err != nil || !fresh {
-		t.Fatalf("Diagnostics: fresh %v, err %v", fresh, err)
-	}
-	want := []Diagnostic{
-		{Problem{lsp.Error, "undefined: w"}, 0, 5, 9},
-		{Problem{lsp.Error, "undefined: x"}, ps[0].ID, 2, 2},
-	}
-	if !slices.Equal(ds, want) {
-		t.Errorf("Diagnostics = %+v, want %+v", ds, want)
-	}
-
-	e.resolve(ps[0], false, "")
-	if _, fresh, _ := e.Diagnostics(e.Buf.Path); fresh {
-		t.Error("fresh after a rejection changed what the server should see")
-	}
-	e.SyncLSP()
-	if got := f.sent[len(f.sent)-1].text; got != "package a\n\nfunc f() {}\n\nvar v = w\n" {
-		t.Errorf("after rejecting, the server got %q", got)
-	}
-	(*diags)(lsp.Diagnostics{Path: e.Buf.Path, Version: 1, UTF8: true, Diags: []lsp.Diagnostic{{Range: at(3, 1)}}})
-	if n := len(e.Buf.Diags()); n != 0 {
-		t.Errorf("a late diagnostic in the rejected proposal landed in the buffer (%d)", n)
-	}
-}
-
-func TestDiagnosticsWithoutServer(t *testing.T) {
-	e := newEditor(t, "hello\n")
-	if _, _, err := e.Diagnostics(e.Buf.Path); err == nil || !strings.Contains(err.Error(), ".txt") {
-		t.Errorf("err = %v, want no server for .txt", err)
 	}
 }
 
