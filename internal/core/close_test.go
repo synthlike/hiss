@@ -76,19 +76,3 @@ func TestCloseBufferTellsLanguageServer(t *testing.T) {
 		t.Errorf("last sent %+v, want a close of %s", last, path)
 	}
 }
-
-func TestCloseIdle(t *testing.T) {
-	e := newEditor(t, "a\n")
-	bs := openFiles(t, e, maxIdle+3)
-	e.SwitchTo(bs[0]) // seen: stays
-	e.SwitchTo(e.Bufs[0])
-	e.trail = &Trail{Steps: []*Step{{Buf: bs[1], at: bs[1].anchor(0)}}}
-	e.CloseIdle()
-	// Idle are bs[1:] less bs[1], which has a trail step: maxIdle+1 of them,
-	// so the oldest, bs[2], is closed.
-	for i, b := range bs {
-		if open := slices.Contains(e.Bufs, b); open == (i == 2) {
-			t.Errorf("%s open = %v", b.Name, open)
-		}
-	}
-}

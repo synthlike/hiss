@@ -22,12 +22,10 @@ confirm = true
 [http]
 match = *.http
 cmd = sh
-share = false
 
 [sql]
 match = *.sql
 cmd = psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f -
-share = false
 
 [go]
 env = dev
@@ -147,7 +145,6 @@ Change the HTTP rule's command to:
 [http]
 match = *.http
 cmd = op run -- sh
-share = false
 ```
 
 `op run` resolves exported secret references for its child shell, where the
@@ -159,16 +156,14 @@ for environment files and output masking.
 
 ### Keep credentials out of output
 
-Leave credential-bearing rules at `share = false`, and avoid `set -x`,
+Avoid `set -x`,
 `curl --verbose`, `printenv`, or echoing tokens. Hiss doesn't redact output;
 `op read` doesn't mask later commands' output. `op run` masks recognized secrets
 in its child's output by default, but that isn't a general response-data filter.
 Responses can also contain personal data or credentials.
 
-`share = false` controls automatic run reports to Claude; it doesn't hide files
-from the agent or prevent tools from reading them. Shared reports include the
-command, status, and last 20 output lines. Built-in tests share by default;
-add `share = false` under `[go]` or `[forge]` if their output is sensitive.
+Run output stays in hiss: Claude doesn't see it unless you paste it. That
+doesn't hide files from the agent or prevent its tools from reading them.
 
 For a local credentials file, ignore it in Git and source it explicitly with a
 failure check, for example `. ./scripts/env-private.sh || exit 1`. Hiss doesn't

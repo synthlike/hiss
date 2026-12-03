@@ -210,11 +210,11 @@ func TestDiagAtCursorAndJumps(t *testing.T) {
 func TestServerForTakesTheFirstOnPath(t *testing.T) {
 	old := onPath
 	t.Cleanup(func() { onPath = old })
-	installed := map[string]bool{"pylsp": true}
+	installed := map[string]bool{"typescript-language-server": true}
 	onPath = func(cmd string) bool { return installed[cmd] }
 	e := newEditor(t, "")
-	if srv, err := e.serverFor("a.py"); err != nil || srv.Name() != "pylsp" || srv.Lang != "python" {
-		t.Errorf("serverFor(a.py) = %+v, %v; want pylsp", srv, err)
+	if srv, err := e.serverFor("a.ts"); err != nil || srv.Name() != "typescript-language-server" || srv.Lang != "typescript" {
+		t.Errorf("serverFor(a.ts) = %+v, %v; want typescript-language-server", srv, err)
 	}
 	_, err := e.serverFor("a.rs")
 	if err == nil || !strings.Contains(err.Error(), "(install rust-analyzer)") {
@@ -222,8 +222,8 @@ func TestServerForTakesTheFirstOnPath(t *testing.T) {
 	}
 	e = newEditor(t, "")
 	installed = nil
-	_, err = e.serverFor("a.py")
-	if want := "install basedpyright-langserver, pyright-langserver or pylsp"; err == nil || !strings.Contains(err.Error(), want) {
+	_, err = e.serverFor("a.ts")
+	if want := "install tsc or typescript-language-server"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 }

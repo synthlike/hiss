@@ -354,7 +354,7 @@ func TestFor(t *testing.T) {
 		{"/p/main.rs", "rust", "rust-analyzer"},
 		{"/p/app.tsx", "typescriptreact", "tsc"},
 		{"/p/index.js", "javascript", "tsc"},
-		{"/p/x.py", "python", "basedpyright-langserver"},
+		{"/p/x.py", "python", "pylsp"},
 		{"/p/x.hpp", "cpp", "clangd"},
 	} {
 		srvs := For(c.path)
@@ -365,8 +365,8 @@ func TestFor(t *testing.T) {
 	if srvs := For("/p/notes.txt"); srvs != nil {
 		t.Errorf("For(notes.txt) = %+v, want none", srvs)
 	}
-	if srvs := For("/p/x.py"); len(srvs) != 3 || srvs[2].Name() != "pylsp" {
-		t.Errorf("python servers = %+v, want pylsp last of three", srvs)
+	if srvs := For("/p/a.ts"); len(srvs) != 2 || srvs[1].Name() != "typescript-language-server" {
+		t.Errorf("typescript servers = %+v, want typescript-language-server second", srvs)
 	}
 }
 

@@ -225,7 +225,6 @@ confirm = true
 [sql]
 match = *.sql
 cmd   = sqlite3 -init /dev/null -header -column "$DB"
-share = true
 
 [http]
 match = *.http
@@ -347,17 +346,6 @@ var scenes = []scene{
 		s.open(t, "server/hello.go")
 		s.keys("space", "f")
 		s.typeText("hello")
-	}},
-	{"ask", func(t *testing.T, s *studio) {
-		s.open(t, "server/hello.go")
-		s.jsonChange(t)
-		s.keys(":")
-		s.typeText("14")
-		s.keys("enter")
-		s.ed.CallFrom("s1")
-		s.ed.Ask(core.HookAgent, "Old clients read the plain-text greeting. Keep it for them?",
-			[]string{"Yes, under GET /hello.txt", "Yes, when Accept is text/plain", "No, JSON only"})
-		s.keys("down")
 	}},
 	{"run-test", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello_test.go")

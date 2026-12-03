@@ -66,8 +66,7 @@ pick; environments configured with `confirm = true` ask first.
   <img alt="An HTTP run in hiss: a file of saved curl requests, with the staging environment active; enter on the greeting request shows its response headers and JSON body in a panel below." src="docs/screenshots/run-http-light.png" width="600">
 </picture>
 
-Run a SQL query against the active environment's database. Share the result
-with Claude so it can help interpret the output or revise the query.
+Run a SQL query against the active environment's database.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-sql-dark.png">
@@ -75,18 +74,10 @@ with Claude so it can help interpret the output or revise the query.
 </picture>
 
 Run the test under the cursor with `enter` and read its output below the code.
-Test results are shared with Claude by default.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-test-dark.png">
   <img alt="A Go test run in hiss: enter on TestGreet runs that test and shows its passing output in a panel below the code." src="docs/screenshots/run-test-light.png" width="600">
-</picture>
-
-Answer Claude's questions without leaving the editor.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ask-dark.png">
-  <img alt="A question popup in hiss: Claude asks whether to keep the plain-text greeting, offering three answers." src="docs/screenshots/ask-light.png" width="600">
 </picture>
 
 Find files with the fuzzy picker (`space f`).
@@ -121,7 +112,6 @@ cmd   = growl -stdin -line "$line" "$file"
 [sql]
 match = *.sql
 cmd   = psql "$DATABASE_URL" -X -f -
-share = true
 
 [http]
 match = *.http
@@ -141,9 +131,7 @@ script and optional confirmation before running, so `:env staging` points
 every request at staging. Keep useful queries and requests in `.hiss/runs/` and
 find them with `space r`.
 
-Test results are shared with Claude by default; other rules share output when
-`share = true`; Claude gets them when it next waits on hiss. Claude can also
-hand you a request or query as a file. See the
+Claude can hand you a request or query as a file. See the
 [running guide](docs/guide.md#running) for environments, saved runs, and more
 rule examples, and the [environments guide](docs/environments.md) for local and
 staging setup, 1Password secrets, request IDs and idempotency keys.
@@ -157,13 +145,11 @@ the hunks, with the removed lines under the new ones. `+` accepts a hunk, `-`
 rejects it with an optional reason and puts the old text back in the working
 tree, and `#` discusses it; Claude answers in place while it waits on the
 review. `:review` starts one yourself, for uncommitted changes, the last
-commit, or a revision or range. If Claude needs a decision, it asks in a popup
-in the editor.
+commit, or a revision or range.
 
- For a GitHub PR, `:pr 123` checks it out on a
-clean tree. There, `+` marks a hunk viewed and `-` flags it. Draft GitHub comments
-with `:gc <text>`, accept Claude's drafts with `:gca`, and send them together with
-`:prs [approve|changes] [text]`. hiss asks before sending. `:prd` returns to your
+For a GitHub PR, `:pr 123` checks it out on a clean tree. There, `+` marks a
+hunk viewed and `-` flags it. Draft GitHub comments with `:gc <text>` and send
+them together with `:prs [approve|changes] [text]`. hiss asks before sending. `:prd` returns to your
 previous branch.
 
 ## Keys

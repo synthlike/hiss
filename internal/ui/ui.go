@@ -80,7 +80,6 @@ func Run(ed *core.Editor, scr tcell.Screen, reqs <-chan func(*core.Editor)) {
 			// dock icon and marks the tab with 🔔 until it is focused again.
 			scr.Beep()
 		}
-		ed.CloseIdle()
 		ed.SyncLSP()
 		ed.UpdateRelated()
 		scr.Clear()
@@ -293,9 +292,6 @@ func Draw(s Screen, ed *core.Editor) {
 	if ed.Picker != nil {
 		drawPicker(s, w, h, ed.Picker)
 	}
-	if ed.Asking != nil {
-		drawAsk(s, w, h, ed.Asking)
-	}
 }
 
 // drawStatus draws the status line on row status.
@@ -432,13 +428,6 @@ func statusRight(ed *core.Editor) []segment {
 	}
 	if errs, warns := ed.Buf.DiagCounts(); errs+warns > 0 {
 		add(diagSummary(errs, warns), fmt.Sprintf("%dE %dW", errs, warns), 3)
-	}
-	if n := ed.QuestionCount(); n > 0 && ed.Asking == nil {
-		noun := "questions"
-		if n == 1 {
-			noun = "question"
-		}
-		add(fmt.Sprintf("%d %s (:an)", n, noun), fmt.Sprintf("%d? :an", n), 4)
 	}
 	if env, confirm := ed.EnvName(); env != "" {
 		st := styleEnv

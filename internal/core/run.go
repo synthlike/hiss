@@ -39,18 +39,10 @@ type run struct {
 	show    string       // the command as *out* shows it; set from argv if ""
 	warnDir string       // say if files here have changes that aren't on disk; "" not to
 	warnAll bool         // and in the directories below it
-	share   bool         // the agent may see the output
 	what    string       // what the history calls it: the file, or the test
 	pin     string       // the env it always runs in; "" for the active one
 	envName string       // the env it last ran in; "" with none
 	output  *syntax.Lang // what its output is, for highlighting; nil to guess
-
-	into    *anchor // output = below: where in intoBuf the output goes, until it finishes
-	intoBuf *Buffer
-
-	then    *regexp.Regexp // then = <regexp>: run the line above thenAt it matches, once this succeeds
-	thenAt  *anchor        // the input's line in thenBuf, until it finishes
-	thenBuf *Buffer
 }
 
 type runState struct {
@@ -62,9 +54,6 @@ type runState struct {
 	header int  // bytes of *out* before the output
 	panel  bool // show the end of *out* below the text
 
-	report *RunReport     // the latest shared run
-	told   map[string]int // the Seq of the report each session was given
-
 	history []pastRun // finished runs, the newest last
 	at      int       // the one *out* shows; len(history) while one is going
 
@@ -72,21 +61,6 @@ type runState struct {
 	envs   []env  // as the rules file last said
 	loaded bool   // envs is up to date
 }
-
-// RunReport is a finished shared run, handed to each agent session once
-// with the user's next prompt or the agent's next tool call.
-type RunReport struct {
-	Seq     int
-	Title   string
-	Env     string // the environment it ran in, or ""
-	Command string
-	Status  string // "ok", "exit status 1", "cancelled", …
-	Took    time.Duration
-	Tail    string // the output's last lines
-}
-
-// reportLines is how much output a report carries.
-const reportLines = 20
 
 // testFunc matches the line a test, fuzz test or example starts on.
 var testFunc = regexp.MustCompile(`^func ((?:Test|Fuzz|Example)\w*)\(`)
@@ -126,7 +100,7 @@ func (e *Editor) runAtCursor() {
 // runGoTest runs test, named as go test -v prints it ("TestX/case"), in the
 // package in dir.
 func (e *Editor) runGoTest(c *runConfig, dir, test string) {
-	e.startRun(&run{title: test, what: test, dir: dir, warnDir: dir, share: c.goShare, pin: c.goEnv,
+	e.startRun(&run{title: test, what: test, dir: dir, warnDir: dir, pin: c.goEnv,
 		argv: []string{"go", "test", "-run", runPattern(test), "-v", "."}, output: syntax.GoTest})
 }
 
@@ -197,9 +171,6 @@ func (e *Editor) startRun(r *run) {
 	}
 	e.Menu = &Menu{Title: "run " + e.label(r) + "?", Items: []MenuItem{
 		{"y", "run it", func(e *Editor) { e.launch(r, en) }},
-	}, Else: func(e *Editor, _ string) {
-		e.dropInto(r)
-		e.dropThen(r)
 	}}
 }
 
@@ -227,7 +198,7 @@ func (e *Editor) launch(r *run, en *env) {
 		header += "# " + w + "\n"
 	}
 	e.setOut(header, len(header))
-	if e.Buf != out && r.into == nil { // output = below shows in the file instead
+	if e.Buf != out {
 		e.runs.panel = true
 	}
 
@@ -318,10 +289,6 @@ func (e *Editor) finishRun(r *run, err error, cancelled bool) {
 	if n := out.Text.Len(); n > 0 && out.Text.Slice(n-1, n)[0] != '\n' {
 		e.appendOut("\n")
 	}
-	output := string(out.Text.Slice(min(e.runs.header, out.Text.Len()), out.Text.Len()))
-	if r.share {
-		e.report(r, status, took, output)
-	}
 	e.appendOut(fmt.Sprintf("[%s, %s]\n", status, took))
 	e.keep(r, status)
 	if !e.runs.panel && e.Buf != out { // otherwise the line above is on screen
@@ -329,98 +296,7 @@ func (e *Editor) finishRun(r *run, err error, cancelled bool) {
 		if w := e.diskWarning(r.warnDir, r.warnAll); w != "" {
 			e.Msg += "; " + w
 		}
-		if r.into != nil && status != "ok" {
-			e.Msg += "; the file is as it was (space o for the output)"
-		}
 	}
-	if r.into != nil {
-		e.writeBelow(r, output, status)
-	}
-	if r.thenAt != nil {
-		re, b, at := r.then, r.thenBuf, r.thenAt.off
-		e.dropThen(r) // :rerun doesn't follow it
-		if status == "ok" && slices.Contains(e.Bufs, b) {
-			e.runThen(re, b, at)
-		}
-	}
-}
-
-// dropThen forgets the line r's then searches up from.
-func (e *Editor) dropThen(r *run) {
-	if r.thenAt != nil {
-		r.thenBuf.release(r.thenAt)
-		r.thenAt, r.thenBuf = nil, nil
-	}
-}
-
-// writeBelow puts a finished output = below run's output in its file, in
-// place of the lines under its input up to the next blank line, and saves
-// the file if it had no unsaved changes. A run that failed leaves the file
-// alone. Later runs of r (:rerun) write to *out* only.
-func (e *Editor) writeBelow(r *run, output, status string) {
-	b, at := r.intoBuf, r.into.off
-	e.dropInto(r)
-	if status != "ok" || !slices.Contains(e.Bufs, b) {
-		return
-	}
-	t := b.Text
-	start := min(at, t.Len())
-	end := start
-	for l := t.LineOf(start); l < b.Lines() && strings.TrimSpace(string(t.Line(l))) != ""; l++ {
-		end = min(t.LineEnd(l)+1, t.Len())
-	}
-	if start == t.Len() && start > 0 && t.Slice(start-1, start)[0] != '\n' {
-		output = "\n" + output // after a last line with no newline
-	}
-	dirty := b.Dirty()
-	e.checkpointBuf(b)
-	e.moveCursor(b, b.Replace(start, end, []byte(output)))
-	if !dirty {
-		if err := b.Save(); err != nil {
-			e.Msg = failed("saving "+b.Name, err)
-		}
-	}
-}
-
-// dropInto forgets where r's output = below goes.
-func (e *Editor) dropInto(r *run) {
-	if r.into != nil {
-		r.intoBuf.release(r.into)
-		r.into, r.intoBuf = nil, nil
-	}
-}
-
-// report keeps a shared run's result, with the last lines of its output, as
-// the latest for agents.
-func (e *Editor) report(r *run, status string, took time.Duration, output string) {
-	tail := tailOf(output)
-	seq := 1
-	if p := e.runs.report; p != nil {
-		seq = p.Seq + 1
-	}
-	e.runs.report = &RunReport{Seq: seq, Title: r.title, Env: r.envName, Command: r.show, Status: status, Took: took, Tail: tail}
-}
-
-// tailOf returns the last reportLines lines of output.
-func tailOf(output string) string {
-	lines := strings.SplitAfter(output, "\n")
-	if lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return strings.Join(lines[max(len(lines)-reportLines, 0):], "")
-}
-
-// TakeRun returns the latest shared run if session hasn't been given it yet.
-func (e *Editor) TakeRun(session string) *RunReport {
-	r := e.runs.report
-	if r == nil || e.runs.told[session] >= r.Seq {
-		return nil
-	}
-	if e.runs.told == nil {
-		e.runs.told = map[string]int{}
-	}
-	e.runs.told[session] = r.Seq
-	return r
 }
 
 // cancelRun stops the run that's going, if any.
