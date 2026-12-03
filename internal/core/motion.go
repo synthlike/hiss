@@ -39,77 +39,27 @@ func (e *Editor) setHead(off int) {
 func (e *Editor) left()  { e.setHead(e.prevRune(e.Sel.Head)) }
 func (e *Editor) right() { e.setHead(e.nextRune(e.Sel.Head)) }
 
-// moveLines moves n rows down (or up when n < 0), stepping through the diff
-// lines drawn around pending hunks as well as buffer lines.
+// moveLines moves n lines down (or up when n < 0), keeping the goal column.
 func (e *Editor) moveLines(n int) {
 	if e.goal < 0 {
 		e.goal = e.column(e.Sel.Head)
 	}
-	goal, line, row := e.goal, e.line(), e.DiffRow()
-	last := e.Buf.Text.LineCount() - 1
-	for ; n > 0; n-- {
-		if row < e.diffBelow(line) {
-			row++
-		} else if line < last {
-			line = line + 1
-			row = -e.diffAbove(line)
-		}
-	}
-	for ; n < 0; n++ {
-		if row > -e.diffAbove(line) {
-			row--
-		} else if line > 0 {
-			line--
-			row = e.diffBelow(line)
-		}
-	}
+	goal := e.goal
+	line := min(max(e.line()+n, 0), e.Buf.Text.LineCount()-1)
 	e.setHead(e.offsetAt(line, goal))
-	e.goal, e.row, e.rowSet = goal, row, true
+	e.goal = goal
 }
 
-// fileStart goes to the file's first row: a tweaked hunk's old lines come
-// before its first line.
+// fileStart goes to the file's first line.
 func (e *Editor) fileStart() {
 	e.pushJump()
 	e.setHead(0)
-	e.row, e.rowSet = -e.diffAbove(0), true
 }
 
-// fileEnd goes to the file's last row, which is a proposed line when a
-// hunk ends on the last line, as in a new file.
+// fileEnd goes to the file's last line.
 func (e *Editor) fileEnd() {
-	last := e.Buf.Text.LineCount() - 1
 	e.pushJump()
-	e.setHead(e.Buf.Text.LineStart(last))
-	e.row, e.rowSet = e.diffBelow(last), true
-}
-
-// DiffRow returns n>0 when the cursor is on the n-th proposed line drawn below
-// its hunk, -n when it is n rows above a tweaked hunk's first line on one of
-// its old lines, or 0 when it is on the buffer line.
-func (e *Editor) DiffRow() int {
-	line := e.line()
-	return min(max(e.row, -e.diffAbove(line)), e.diffBelow(line))
-}
-
-// diffBelow returns how many proposed lines are drawn below line.
-func (e *Editor) diffBelow(line int) int {
-	for _, h := range e.Hunks() {
-		if h.Last == line {
-			return h.Below()
-		}
-	}
-	return 0
-}
-
-// diffAbove returns how many old lines of a tweaked hunk are drawn above line.
-func (e *Editor) diffAbove(line int) int {
-	for _, h := range e.Hunks() {
-		if h.First == line {
-			return len(h.Removed)
-		}
-	}
-	return 0
+	e.setHead(e.Buf.Text.LineStart(e.Buf.Text.LineCount() - 1))
 }
 
 // selectLine selects the cursor's line, or extends a line selection by a line.
@@ -248,16 +198,12 @@ func (e *Editor) prevRune(off int) int {
 	return off - n
 }
 
-// lineRows returns the rows drawn above each line (hunk rationales, a
-// tweaked hunk's old lines, a review hunk's note and old lines) and a func counting every row drawn for a line,
-// including its wrapped rows and the pending hunks and trail notes below it.
+// lineRows returns the rows drawn above each line (a review hunk's or a
+// range's note, a review hunk's old lines) and a func counting every row
+// drawn for a line, including its wrapped rows and the trail notes below it.
 func (e *Editor) lineRows() (above map[int]int, block func(int) int) {
 	above = map[int]int{}
 	extra := map[int]int{}
-	for _, h := range e.Hunks() {
-		above[h.First] += len(h.Above) + e.wrapRows(h.Removed)
-		extra[h.Last] += e.wrapRows(h.Added) + len(h.Notes)
-	}
 	trailAbove, trailBelow := e.trailRows()
 	for l, rows := range trailAbove {
 		above[l] += len(rows)
@@ -269,22 +215,10 @@ func (e *Editor) lineRows() (above map[int]int, block func(int) int) {
 }
 
 // cursorSub returns the cursor's row within its line's block, given the rows
-// drawn above the line: on the line, the wrapped row holding the cursor; on
-// a proposed or old line, that line's first row.
+// drawn above the line: the wrapped row holding the cursor.
 func (e *Editor) cursorSub(above int) int {
-	line, d := e.line(), e.DiffRow()
-	if d == 0 {
-		return above + rowOf(e.lineWrap(line), e.Sel.Head-e.Buf.Text.LineStart(line))
-	}
-	for _, h := range e.Hunks() {
-		switch {
-		case d > 0 && h.Last == line:
-			return above + len(e.lineWrap(line)) + e.wrapRows(h.Added[:d-1])
-		case d < 0 && h.First == line:
-			return above - e.wrapRows(h.Removed[len(h.Removed)+d:])
-		}
-	}
-	return above
+	line := e.line()
+	return above + rowOf(e.lineWrap(line), e.Sel.Head-e.Buf.Text.LineStart(line))
 }
 
 // scroll keeps the cursor line inside the visible rows.
@@ -295,7 +229,7 @@ func (e *Editor) scroll() {
 	if e.Height <= 0 {
 		return
 	}
-	if last := e.Buf.Text.LineCount() - 1; e.Top > last { // the text shrank under it, as by accepting a hunk
+	if last := e.Buf.Text.LineCount() - 1; e.Top > last { // the text shrank under it
 		e.Top, e.TopSub = last, 0
 	}
 	above, block := e.lineRows()

@@ -41,11 +41,11 @@ func TestBufferPicker(t *testing.T) {
 	e := newEditor(t, "x\n")
 	e.Root = filepath.Dir(e.Buf.Path)
 	first := e.Buf
-	if _, err := e.WriteFile("claude", filepath.Join(e.Root, "new.go"), "package n\n", nil, ""); err != nil {
+	if _, err := e.OpenBuffer(filepath.Join(e.Root, "new.go")); err != nil {
 		t.Fatal(err)
 	}
 	keys(e, "space b")
-	if e.Picker == nil || len(e.Picker.Items) != 2 || e.Picker.Items[1].Detail != "1 pending" {
+	if e.Picker == nil || len(e.Picker.Items) != 2 {
 		t.Fatalf("picker = %+v", e.Picker)
 	}
 	keys(e, "n e w enter")

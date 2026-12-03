@@ -71,9 +71,7 @@ func Run(ed *core.Editor, scr tcell.Screen, reqs <-chan func(*core.Editor)) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	scr.EnableFocus()
-	defer ed.SaveProposals() // the last event may have resolved them
 	for !ed.Quit {
-		ed.SaveProposals()
 		if notices := ed.TakeNotices(); len(notices) > 0 && ed.Unfocused { // the toast is enough when the user is looking
 			for _, n := range notices {
 				scr.ShowNotification("hiss: "+n.Title, n.Text)
@@ -94,6 +92,7 @@ func Run(ed *core.Editor, scr tcell.Screen, reqs <-chan func(*core.Editor)) {
 		}
 		select {
 		case <-tick.C:
+			ed.RefreshVisible() // agents edit files with their own tools
 		case ev := <-scr.EventQ():
 			switch ev := ev.(type) {
 			case *tcell.EventFocus:
@@ -149,23 +148,17 @@ var keyNames = map[tcell.Key]string{
 func Draw(s Screen, ed *core.Editor) {
 	w, h := s.Size()
 	t := ed.Buf.Text
-	hunks := ed.Hunks()
 	trailRows, trailAbove := ed.TrailRows(), ed.TrailAbove()
 	reviewed := ed.ReviewLines() // lines a review hunk added
 	syn := highlight(ed.Lang(), t, ed.Top, h)
 	cursor := ed.Sel.Head
 	curLine, _ := ed.Cursor()
-	diffRow := ed.DiffRow()
-	if diffRow != 0 {
-		cursor = -1 // the cursor is on a diff line drawn below or above the buffer line
-	}
 	from, to := ed.SelRange()
 	matches := ed.Matches(t.LineStart(ed.Top), t.LineEnd(min(ed.Top+h, t.LineCount()-1)))
 	inMatch := func(off int) bool { return inSpans(matches, off) }
 	related := ed.Related()
 	diags := ed.Buf.Diags()
-	changed := ed.ChangedLines()
-	ranged := ed.TrailLines() // lines inside trail steps on a range
+	ranged := ed.TrailLines()     // lines inside trail steps on a range
 	lineSeverity := map[int]int{} // the most severe diagnostic starting on each line
 	for _, d := range diags {
 		start, _ := d.Range()
@@ -187,15 +180,6 @@ func Draw(s Screen, ed *core.Editor) {
 		}
 		return sev
 	}
-	// The hunks starting on each line, and the one each line is in.
-	starting, hunkOn := map[int][]*core.Hunk{}, map[int]*core.Hunk{}
-	for i := range hunks {
-		hk := &hunks[i]
-		starting[hk.First] = append(starting[hk.First], hk)
-		for l := max(hk.First, ed.Top); l <= hk.Last && l < ed.Top+h; l++ {
-			hunkOn[l] = hk
-		}
-	}
 	g := ed.Gutter() // a mark column, the line number and a space
 	panel := ed.PanelRows()
 	status := h - 1 - ed.MessageRows() // the status line's row, above the message area
@@ -207,7 +191,7 @@ func Draw(s Screen, ed *core.Editor) {
 			row, line = row+1, line+1
 			continue
 		}
-		skip := 0 // rows of this line's block scrolled past: notes above it, the line, then its diff
+		skip := 0 // rows of this line's block scrolled past: notes above it, then the line
 		if line == ed.Top {
 			skip = ed.TopSub
 		}
@@ -217,24 +201,6 @@ func Draw(s Screen, ed *core.Editor) {
 			k++
 			return k > skip && row < textH
 		}
-		for _, hk := range starting[line] {
-			for _, n := range hk.Above {
-				if visible() {
-					drawHunkNote(s, row, g, n)
-					row++
-				}
-			}
-			for i, a := range hk.Removed { // a tweaked hunk's old lines
-				dl := diffLine{mark: "-", text: a, segs: ed.Wrap(a), style: styleRemoved,
-					cursor: line == curLine && i-len(hk.Removed) == diffRow}
-				for j := range dl.segs {
-					if visible() {
-						drawDiffLine(s, row, w, g, dl, j)
-						row++
-					}
-				}
-			}
-		}
 		for _, n := range trailAbove[line] {
 			if visible() {
 				drawTrailRow(s, row, w, g, n)
@@ -242,11 +208,7 @@ func Draw(s Screen, ed *core.Editor) {
 			}
 		}
 		base, mark := styleText, " "
-		hunk := hunkOn[line]
-		switch {
-		case hunk != nil && hunk.Removes:
-			base, mark = styleRemoved, "-"
-		case hunk != nil && hunk.Tweaked, hunk == nil && reviewed[line]:
+		if reviewed[line] {
 			base, mark = styleAdded, "+"
 		}
 		start, end := t.LineStart(line), t.LineEnd(line)
@@ -261,8 +223,6 @@ func Draw(s Screen, ed *core.Editor) {
 					s.Put(0, row, diagMark(sev), diagStyle(sev))
 				} else if mark == " " && ranged[line] {
 					s.Put(0, row, "│", styleAgentNote)
-				} else if mark == " " && changed[line] {
-					s.Put(0, row, "▏", styleDim)
 				} else {
 					s.Put(0, row, mark, base)
 				}
@@ -302,25 +262,6 @@ func Draw(s Screen, ed *core.Editor) {
 				s.Put(x, row, " ", styleCursor)
 			}
 			row++
-		}
-		if hunk != nil && line == hunk.Last {
-			for i, a := range hunk.Added {
-				dl := diffLine{mark: "+", text: a, segs: ed.Wrap(a), style: styleAdded,
-					cursor: line == curLine && i+1 == diffRow,
-					diags:  rowDiags(hunk.AddedDiags, i), related: rowSpans(hunk.Related, i)}
-				for j := range dl.segs {
-					if visible() {
-						drawDiffLine(s, row, w, g, dl, j)
-						row++
-					}
-				}
-			}
-			for _, n := range hunk.Notes {
-				if visible() {
-					drawHunkNote(s, row, g, n)
-					row++
-				}
-			}
 		}
 		for _, n := range trailRows[line] {
 			if visible() {
@@ -386,71 +327,11 @@ func drawMessage(s Screen, ed *core.Editor, w, msg int) {
 			putString(s, 0, msg+i, l, styleText)
 		}
 	default:
-		if ss := ed.Sessions(); len(ss) > 0 && ss[0].State == core.Waiting && ss[0].Note != "" {
-			putString(s, 0, msg, core.HookAgent+": "+ss[0].Note, styleDim)
-		}
-		if info := ed.HunkInfo(); info != nil { // on a hunk's own lines, its info wins; on its proposed lines, their problems
-			for i, l := range info {
-				fill(s, 0, msg+i, w, styleText)
-				putString(s, 0, msg+i, l, styleDim)
-			}
-		} else if d := ed.DiagAtCursor(); d != nil {
+		if d := ed.DiagAtCursor(); d != nil {
 			fill(s, 0, msg, w, styleText)
 			putString(s, 0, msg, d.Summary(), diagStyle(d.Severity))
 		}
 	}
-}
-
-// diffLine is a line of a hunk that isn't in the buffer.
-type diffLine struct {
-	mark, text string
-	segs       []int // where its rows start, from Wrap
-	style      tcell.Style
-	cursor     bool             // the cursor is on it: drawn reversed
-	diags      []core.AddedDiag // its problems, marked after mark and underlined
-	related    [][2]int         // the columns of its related highlights
-}
-
-// drawDiffLine draws row j of dl.
-func drawDiffLine(s Screen, row, w, g int, dl diffLine, j int) {
-	st := dl.style
-	if dl.cursor {
-		st = st.Reverse(true)
-	}
-	fill(s, 0, row, w, st)
-	if j == 0 {
-		s.Put(0, row, dl.mark, st)
-	}
-	sevAt := func(col int) int {
-		sev := 0
-		for _, d := range dl.diags {
-			if col >= d.Start && col < max(d.End, d.Start+1) && (sev == 0 || d.Severity < sev) {
-				sev = d.Severity
-			}
-		}
-		return sev
-	}
-	if len(dl.diags) > 0 && j == 0 {
-		sev := dl.diags[0].Severity
-		for _, d := range dl.diags[1:] {
-			sev = min(sev, d.Severity)
-		}
-		s.Put(1, row, diagMark(sev), diagStyle(sev)) // the mark column holds the + already
-	}
-	from, to := dl.segs[j], len(dl.text)
-	if j+1 < len(dl.segs) {
-		to = dl.segs[j+1]
-	}
-	drawText(s, g, row, w, dl.text[from:to], from, func(col int) tcell.Style {
-		st := st
-		if !dl.cursor && inSpans(dl.related, col) {
-			st = st.Background(styleRelated.GetBackground())
-		}
-		if sev := sevAt(col); sev != 0 {
-			return underline(st, sev)
-		}
-		return st
-	})
 }
 
 // inSpans reports whether off is in one of the sorted [start, end) ranges.
@@ -475,29 +356,6 @@ func drawTrailRow(s Screen, row, w, g int, n core.NoteLine) {
 	}
 	s.Put(0, row, mark, st)
 	drawText(s, g, row, w, n.Text, 0, style(st))
-}
-
-// rowSpans returns the columns of the spans on Added line row, sorted.
-func rowSpans(ss []core.AddedSpan, row int) [][2]int {
-	var out [][2]int
-	for _, s := range ss {
-		if s.Row == row {
-			out = append(out, [2]int{s.Start, s.End})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i][0] < out[j][0] })
-	return out
-}
-
-// rowDiags returns the problems on Added line row.
-func rowDiags(ds []core.AddedDiag, row int) []core.AddedDiag {
-	var out []core.AddedDiag
-	for _, d := range ds {
-		if d.Row == row {
-			out = append(out, d)
-		}
-	}
-	return out
 }
 
 // diagMark is the gutter mark for a line's most severe problem.
@@ -538,19 +396,6 @@ func drawPanel(s Screen, w, y, rows int, ed *core.Editor) {
 	}
 }
 
-// drawHunkNote draws a hunk's rationale or a comment in its review thread.
-func drawHunkNote(s Screen, row, g int, n core.NoteLine) {
-	mark, style := "┆", styleAgentNote
-	switch {
-	case n.Note:
-		mark = "▸" // the proposal's rationale
-	case n.Mine:
-		style = styleYourNote
-	}
-	s.Put(0, row, mark, styleDim)
-	putString(s, g, row, n.Text, style)
-}
-
 // diagSummary reads like "2 errors, 1 warning".
 func diagSummary(errs, warns int) string {
 	var parts []string
@@ -577,9 +422,8 @@ type segment struct {
 }
 
 // statusRight returns the status line's right side, from the right: the
-// cursor, problems, pending hunks, questions, the env, the run going and
-// the agent. What matters most when the window is narrow ranks highest:
-// the agent's state and pending hunks.
+// cursor, problems, questions, the env, the run going and the agent. What
+// matters most when the window is narrow ranks highest: the agent's state.
 func statusRight(ed *core.Editor) []segment {
 	line, col := ed.Cursor()
 	segs := []segment{{text: fmt.Sprintf("%d:%d ", line+1, col+1), style: styleStatus}}
@@ -588,15 +432,6 @@ func statusRight(ed *core.Editor) []segment {
 	}
 	if errs, warns := ed.Buf.DiagCounts(); errs+warns > 0 {
 		add(diagSummary(errs, warns), fmt.Sprintf("%dE %dW", errs, warns), 3)
-	}
-	if n := ed.PendingCount(); n > 0 {
-		pending := fmt.Sprintf("%d pending", n)
-		short := pending
-		if r, t := ed.HalfReviewed(); t > 0 {
-			pending += fmt.Sprintf(", set %d/%d reviewed", r, t) // the rest may be needed to build
-			short += fmt.Sprintf(", set %d/%d", r, t)
-		}
-		add(pending, short, 5)
 	}
 	if n := ed.QuestionCount(); n > 0 && ed.Asking == nil {
 		noun := "questions"
@@ -679,15 +514,11 @@ func tickFor(ed *core.Editor) time.Duration {
 
 // animating reports whether the status line has a spinner turning.
 func animating(ed *core.Editor) bool {
-	if ed.RunTitle() != "" {
-		return true
-	}
-	ss := ed.Sessions()
-	return len(ss) > 0 && ss[0].State == core.Working && !ss[0].Awaiting(ed.Now())
+	return ed.RunTitle() != ""
 }
 
 // agentStatus describes the most recently active agent session for the
-// status line, or "": a spinner while it works, then what it waits for.
+// status line, or "": whether it waits on the user's review.
 func agentStatus(ed *core.Editor) string {
 	ss := ed.Sessions()
 	if len(ss) == 0 {
@@ -698,10 +529,6 @@ func agentStatus(ed *core.Editor) string {
 	switch {
 	case s.Awaiting(ed.Now()):
 		out = "◆ " + core.HookAgent + " · review"
-	case s.State == core.Working:
-		out = spinner(ed.Now()) + " " + core.HookAgent
-	case s.State == core.Waiting:
-		out = "● " + core.HookAgent + " · needs you"
 	default:
 		out = "○ " + core.HookAgent
 	}

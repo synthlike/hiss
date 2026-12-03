@@ -62,15 +62,6 @@ func wrapAt(s string, w int) []int {
 	return rows
 }
 
-// wrapRows returns how many rows lines take on screen.
-func (e *Editor) wrapRows(lines []string) int {
-	n := 0
-	for _, l := range lines {
-		n += len(e.Wrap(l))
-	}
-	return n
-}
-
 // lineWrap returns where the rows of buffer line l start, as offsets in the line.
 func (e *Editor) lineWrap(l int) []int {
 	t := e.Buf.Text

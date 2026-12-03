@@ -35,7 +35,7 @@ type trailFile struct {
 }
 
 type stepFile struct {
-	Path string `json:"path"` // relative to the project root when inside it
+	Path string `json:"path"`          // relative to the project root when inside it
 	Line int    `json:"line"`          // 1-based
 	End  int    `json:"end,omitempty"` // 1-based last line of a range
 	Text string `json:"text"`          // the line when saved

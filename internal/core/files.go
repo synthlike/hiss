@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"io/fs"
 	"os/exec"
 	"path/filepath"
@@ -68,9 +67,6 @@ func (e *Editor) openBufferPicker() {
 		var detail []string
 		if b.Dirty() {
 			detail = append(detail, "[+]")
-		}
-		if n := len(b.pending); n > 0 {
-			detail = append(detail, fmt.Sprintf("%d pending", n))
 		}
 		p.Items = append(p.Items, PickItem{Label: b.Name, Detail: strings.Join(detail, " "),
 			Run: func(e *Editor) { e.pushJump(); e.SwitchTo(b) }})

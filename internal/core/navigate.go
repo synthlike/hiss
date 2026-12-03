@@ -6,17 +6,16 @@ import (
 	"strings"
 	"time"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/synthlike/hiss/internal/lsp"
 	"github.com/synthlike/hiss/internal/text"
 )
 
-// gd and gr ask the language server about the symbol under the cursor, which
-// may be on a proposed line; space s lists the file's symbols. The server
-// sees buffers with their pending proposals applied (see SyncLSP), so
-// positions are mapped into the sent text and the answers back out of it. Waiting happens on a goroutine; the answer
-// is dropped if the user has moved on by the time it arrives.
+// gd and gr ask the language server about the symbol under the cursor;
+// space s lists the file's symbols. Answers are given in the text the server
+// was last sent and mapped through later edits. Waiting happens on a
+// goroutine; the answer is dropped if the user has moved on by the time it
+// arrives.
 
 // lookupTimeout bounds the wait; gopls can be slow while it loads a workspace.
 const lookupTimeout = 10 * time.Second
@@ -57,9 +56,9 @@ func (e *Editor) bufServer() (langServer, sentText) {
 // unmoved returns a check that the user is still where they were: same
 // buffer, cursor and mode, and nothing open over the text.
 func (e *Editor) unmoved() func(*Editor) bool {
-	b, sel, row, mode := e.Buf, e.Sel, e.row, e.Mode
+	b, sel, mode := e.Buf, e.Sel, e.Mode
 	return func(e *Editor) bool {
-		return e.Buf == b && e.Sel == sel && e.row == row && e.Mode == mode &&
+		return e.Buf == b && e.Sel == sel && e.Mode == mode &&
 			e.Picker == nil && e.Menu == nil && e.Asking == nil
 	}
 }
@@ -70,11 +69,7 @@ func (e *Editor) lookup(what string) {
 		return
 	}
 	b := e.Buf
-	off, ok := e.sentCursor(s)
-	if !ok {
-		e.Msg = "old lines aren't in the file the language server sees"
-		return
-	}
+	off := e.Sel.Head
 	utf8 := c.UTF8()
 	pos := position(s.text, off, utf8)
 	sent := map[string]sentText{}
@@ -100,58 +95,6 @@ func (e *Editor) lookup(what string) {
 	}()
 }
 
-// sentCursor returns the cursor's offset in s, the current buffer's latest
-// sent text. It is false on a tweaked hunk's old lines, which s doesn't have.
-func (e *Editor) sentCursor(s sentText) (int, bool) {
-	row := e.DiffRow()
-	switch {
-	case row < 0:
-		return 0, false
-	case row == 0:
-		return s.toSent(e.Sel.Head, false), true
-	}
-	line := e.line()
-	for _, h := range e.Hunks() {
-		if h.Last != line || h.Tweaked {
-			continue
-		}
-		// The hunk's Added lines are the sent text from its first line's start.
-		off := s.toSent(e.Buf.Text.LineStart(h.First), true)
-		for _, l := range h.Added[:row-1] {
-			off += len(l) + 1
-		}
-		l := h.Added[row-1]
-		i := 0
-		for range max(e.goal, 0) {
-			if i >= len(l) {
-				break
-			}
-			_, n := utf8.DecodeRuneInString(l[i:])
-			i += n
-		}
-		return off + i, true
-	}
-	return s.toSent(e.Sel.Head, false), true
-}
-
-// toSent maps an offset in the buffer at s.version to s. An offset in text a
-// proposal replaces goes to the start of its new text. Where a proposal
-// inserts text at off, it goes after the new text, or before it if before is
-// set.
-func (s sentText) toSent(off int, before bool) int {
-	d := 0
-	for _, sp := range s.spans {
-		if off < sp.start || before && off == sp.start {
-			break
-		}
-		if off < sp.end {
-			return sp.start + d
-		}
-		d += sp.n - (sp.end - sp.start)
-	}
-	return off + d
-}
-
 // position converts a byte offset in t to an LSP position.
 func position(t text.Text, off int, utf8 bool) lsp.Position {
 	line := t.LineOf(off)
@@ -170,9 +113,8 @@ func position(t text.Text, off int, utf8 bool) lsp.Position {
 type place struct {
 	buf  *Buffer // nil for a file that isn't open
 	path string
-	off  int       // in buf, or in the file on disk
-	prop *Proposal // set when the location is in this pending proposal's new text
-	line string    // the location's line, for the picker
+	off  int    // in buf, or in the file on disk
+	line string // the location's line, for the picker
 	err  error
 }
 
@@ -185,15 +127,7 @@ func (e *Editor) where(l lsp.Location, sent map[string]sentText, utf8 bool, file
 	case pl.buf != nil && ok:
 		so := offset(s.text, l.Range.Start, utf8)
 		pl.line = lineText(s.text, so)
-		sp, at := s.locate(so)
-		switch {
-		case sp != nil && sp.p.Status == Pending && !sp.p.Tweaked:
-			pl.prop, pl.off = sp.p, sp.p.Start
-			return pl
-		case sp != nil: // resolved since
-			at = sp.start
-		}
-		pl.off = min(pl.buf.mapFrom(s.version, at, false), pl.buf.Text.Len())
+		pl.off = min(pl.buf.mapFrom(s.version, so, false), pl.buf.Text.Len())
 	case pl.buf != nil: // opened since: the server saw the file on disk
 		pl.off = offset(pl.buf.Text, l.Range.Start, utf8)
 		pl.line = lineText(pl.buf.Text, pl.off)
@@ -205,7 +139,7 @@ func (e *Editor) where(l lsp.Location, sent map[string]sentText, utf8 bool, file
 				pl.err = err
 				return pl
 			}
-			t = text.New(data, text.Origin{})
+			t = text.New(data)
 			if files != nil {
 				files[l.Path] = t
 			}
@@ -246,11 +180,7 @@ func (e *Editor) showLocations(what string, locs []lsp.Location, err error, sent
 		}
 		line := l.Range.Start.Line + 1
 		detail := pl.line
-		switch {
-		case pl.prop != nil:
-			line = pl.buf.Text.LineOf(pl.prop.Start) + 1
-			detail = fmt.Sprintf("#%d: %s", pl.prop.ID, pl.line)
-		case pl.buf != nil:
+		if pl.buf != nil {
 			line = pl.buf.Text.LineOf(pl.off) + 1
 		}
 		p.Items = append(p.Items, PickItem{Label: fmt.Sprintf("%s:%d", name, line), Detail: detail,
@@ -263,8 +193,7 @@ func (e *Editor) showLocations(what string, locs []lsp.Location, err error, sent
 	e.Picker = p
 }
 
-// openSymbolPicker lists the buffer's symbols as the server sees them, with
-// pending proposals applied; enter jumps to one.
+// openSymbolPicker lists the buffer's symbols; enter jumps to one.
 func (e *Editor) openSymbolPicker() {
 	c, s := e.bufServer()
 	if c == nil {
@@ -295,9 +224,6 @@ func (e *Editor) showSymbols(path string, syms []lsp.Symbol, err error, sent map
 	for _, sym := range syms {
 		l := lsp.Location{Path: path, Range: sym.Range}
 		detail := lsp.KindName(sym.Kind)
-		if pl := e.where(l, sent, utf8, nil); pl.prop != nil {
-			detail += fmt.Sprintf(" (#%d)", pl.prop.ID)
-		}
 		p.Items = append(p.Items, PickItem{Label: sym.Name, Detail: detail,
 			Run: func(e *Editor) { e.goPlace(e.where(l, sent, utf8, nil)) }})
 	}
@@ -308,9 +234,6 @@ func (e *Editor) goPlace(pl place) {
 	switch {
 	case pl.err != nil:
 		e.Msg = failed("opening "+e.shortPath(pl.path), pl.err)
-		return
-	case pl.prop != nil:
-		e.jumpToProposal(pl.prop)
 		return
 	case pl.buf == nil:
 		e.openFile(pl.path)

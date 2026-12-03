@@ -10,7 +10,7 @@ import (
 )
 
 func TestDrawAsk(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"))})
 	ed.Resize(50, 14)
 	ed.Ask("claude", "Commit the bell change?", []string{"yes", "no"})
 	ed.HandleKey("down")
@@ -29,7 +29,7 @@ func TestDrawAsk(t *testing.T) {
 }
 
 func TestDrawAskWrapsTypedAnswer(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"))})
 	ed.Resize(30, 14)
 	ed.Ask("claude", "Why?", nil)
 	for _, k := range strings.Repeat("ab", 20) {

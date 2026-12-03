@@ -11,18 +11,18 @@ matter.
   and read the output below the code, in the environment you pick. Requests
   can be [growl](https://github.com/synthlike/growl) files: plain-text HTTP
   with checks on the response. You choose which results Claude sees.
-- **Review on request.** Routine edits just land, marked in the gutter and
-  undoable a turn at a time. Claude asks you to look at what matters (auth,
-  deletions, migrations, public APIs, real choices) as inline hunks you can
-  accept, reject, tweak or comment on. It can also send a finished change, or
-  a GitHub PR, as a review to go through together.
+- **Review on request.** Claude edits with its own tools and hiss rereads the
+  files. When a change matters (auth, deletions, migrations, public APIs, real
+  choices), Claude sends it as a review: the hunks worth a look, with notes,
+  to accept, reject or discuss inline. You can also review a commit, a range
+  or a GitHub PR yourself.
 
 hiss is optional. When it's open, Claude uses it; when it isn't, Claude works
 as usual with its own tools and never waits for it.
 
 Editing follows Helix and Kakoune: select first, then act. Language servers on
 your PATH provide diagnostics and navigation for Go, Rust, TypeScript, Python,
-C, Zig, Solidity, and more, even for lines still waiting for review.
+C, Zig, Solidity, and more.
 
 ## Get started
 
@@ -32,20 +32,14 @@ signed in; language servers are used when they're on your PATH.
 ```sh
 go install github.com/synthlike/hiss/cmd/hiss@latest
 claude mcp add --scope user hiss -- hiss mcp
-hiss setup --write   # in your project: adds hiss's hooks to .claude/settings.json
+hiss setup --write   # in your project: allows hiss's tools in .claude/settings.json
 ```
 
-`hiss setup` without `--write` prints the settings for you to check first. They
-allow hiss's MCP tools and add hooks so hiss knows what Claude is doing and can
-wake it when you comment. Claude keeps its own Edit and Write tools: on its first
-prompt with hiss open, it's told to edit through hiss; with hiss closed, the
-hooks stay silent and hiss's tools say it isn't open.
-
-Then run `hiss` in your project and Claude Code next to it, in either order, or
-just Claude Code. For a second Claude session in the same project, open another
-hiss first, then start Claude: each new session pairs with the newest hiss that
-doesn't have one yet. Only the first hiss keeps pending proposals across
-restarts.
+hiss is MCP only: no hooks. `hiss setup --write` also removes the hooks older
+versions added. Then run `hiss` in your project and Claude Code next to it, in
+either order, or just Claude Code. For a second Claude session in the same
+project, open another hiss first, then start Claude: each new session pairs
+with the newest hiss that doesn't have one yet.
 
 ## In action
 
@@ -57,11 +51,11 @@ lines, and you discuss each step with it in place.
   <img alt="A trail in hiss: Claude explains how a request becomes a response in four steps across two files. Under step 3 the user asks about HTML in names and Claude answers; under step 4 they agree on a JSON response that keeps plain text for curl users." src="docs/screenshots/code-tour-light.png" width="600">
 </picture>
 
-Review a change set hunk by hunk, and discuss it inline.
+Go through a change Claude sent for review hunk by hunk, and discuss it inline.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png">
-  <img alt="An inline review in hiss: Claude proposes a JSON response as a set of three hunks; one is accepted, and a comment thread under the next asks about errors." src="docs/screenshots/review-light.png" width="600">
+  <img alt="An inline review in hiss: Claude sends its switch to JSON responses as a review with notes; the first hunk is accepted, and a comment thread under the next asks about errors." src="docs/screenshots/review-light.png" width="600">
 </picture>
 
 Send the HTTP request under the cursor with `enter`, in the environment you
@@ -92,14 +86,14 @@ Answer Claude's questions without leaving the editor.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ask-dark.png">
-  <img alt="A question popup in hiss: Claude asks whether to keep the plain-text greeting, offering three answers over the pending hunks." src="docs/screenshots/ask-light.png" width="600">
+  <img alt="A question popup in hiss: Claude asks whether to keep the plain-text greeting, offering three answers." src="docs/screenshots/ask-light.png" width="600">
 </picture>
 
-Find the change you want to review with the fuzzy hunk picker (`space h`).
+Find files with the fuzzy picker (`space f`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/fuzzy-finder-dark.png">
-  <img alt="The fuzzy hunk picker in hiss: typing json filters five pending hunks to the four that match, across three files." src="docs/screenshots/fuzzy-finder-light.png" width="600">
+  <img alt="The fuzzy file picker in hiss: typing hello narrows the project's five files to two." src="docs/screenshots/fuzzy-finder-light.png" width="600">
 </picture>
 
 Click a screenshot for full size.
@@ -148,30 +142,25 @@ every request at staging. Keep useful queries and requests in `.hiss/runs/` and
 find them with `space r`.
 
 Test results are shared with Claude by default; other rules share output when
-`share = true`. Claude can also hand you a request or query as a file, or
-propose one that runs when you accept its hunk. See the
+`share = true`; Claude gets them when it next waits on hiss. Claude can also
+hand you a request or query as a file. See the
 [running guide](docs/guide.md#running) for environments, saved runs, and more
 rule examples, and the [environments guide](docs/environments.md) for local and
 staging setup, 1Password secrets, request IDs and idempotency keys.
 
 ## Review
 
-Claude's routine edits save immediately. `space g` lists what it changed, and
-`:su` undoes a turn's applied changes. When something deserves a look, Claude
-holds the edit for review and says what to check. Edits also wait when a file
-has your unsaved changes, is outside the project, or matches a `[review]` rule
-in `.hissrun`; changes to `.hissrun` itself always wait.
+Claude edits files with its own tools; hiss rereads files on screen when they
+change. When a change deserves a look, Claude sends a review narrowed to what
+matters, with notes on what to check, on a line or a range of lines. `]s` walks
+the hunks, with the removed lines under the new ones. `+` accepts a hunk, `-`
+rejects it with an optional reason and puts the old text back in the working
+tree, and `#` discusses it; Claude answers in place while it waits on the
+review. `:review` starts one yourself, for uncommitted changes, the last
+commit, or a revision or range. If Claude needs a decision, it asks in a popup
+in the editor.
 
-Pending hunks show old lines in red and proposed lines in green. `+` accepts and
-saves; `-` rejects with an optional reason. Edit the green lines before accepting,
-or use `#` to discuss a hunk. The language server checks the proposed code before
-you accept it. Pending hunks and their discussions survive a restart. If Claude
-needs a decision, it asks in a popup in the editor.
-
-For changes already on disk, Claude sends a review narrowed to what matters,
-with notes on what to check; `:review` starts one yourself, for uncommitted
-changes, the last commit, or a revision or range. Accept, reject (which reverts
-the hunk), or comment as you go. For a GitHub PR, `:pr 123` checks it out on a
+ For a GitHub PR, `:pr 123` checks it out on a
 clean tree. There, `+` marks a hunk viewed and `-` flags it. Draft GitHub comments
 with `:gc <text>`, accept Claude's drafts with `:gca`, and send them together with
 `:prs [approve|changes] [text]`. hiss asks before sending. `:prd` returns to your
@@ -181,12 +170,11 @@ previous branch.
 
 | Keys | Action |
 | --- | --- |
-| `]s` / `[s` | next / previous trail step |
+| `]s` / `[s` | next / previous trail step or review hunk |
 | `enter` | run what's under the cursor |
 | `gd` / `gf` | go to definition / file under the cursor |
-| `]h` / `[h` | next / previous pending hunk |
 | `+` / `-` / `#` | accept / reject / comment |
-| `space f` `b` `h` `t` `r` | pick a file, buffer, hunk, trail step or saved run |
+| `space f` `b` `t` `r` | pick a file, buffer, step or saved run |
 | `:pr <n>` / `:prs` | review GitHub PR n / send your review |
 
 The [guide](docs/guide.md) covers the rest: editing, PR review, language
@@ -194,10 +182,9 @@ servers, run output and `.hissrun` with environments.
 
 ## Status
 
-Early and small. Claude Code has the full integration: setup, status updates,
-and hooks that wake it when you comment. Other agents can use hiss's MCP tools,
-without the status updates and wake-ups provided by those hooks; they find out
-hiss is open when a call succeeds.
+Early and small. hiss works with any agent that speaks MCP; `hiss setup` is for
+Claude Code. Your comments reach the agent while it waits with `await_review`;
+nothing wakes it after its turn ends, so tell it when you've left comments.
 
 ## License
 

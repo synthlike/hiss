@@ -89,7 +89,7 @@ func (e *Editor) replaceChars(c string) {
 	}
 	e.checkpoint()
 	backward := e.Sel.Head < e.Sel.Anchor
-	e.Buf.Replace(from, to, []byte(b.String()), You)
+	e.Buf.Replace(from, to, []byte(b.String()))
 	e.Sel = Selection{from, e.prevRune(from + b.Len())}
 	if backward {
 		e.Sel.Anchor, e.Sel.Head = e.Sel.Head, e.Sel.Anchor
@@ -116,7 +116,7 @@ func (l *lineEdits) replace(start, end int, s string) {
 		e.checkpoint()
 		l.done = true
 	}
-	ed := e.Buf.Replace(start, end, []byte(s), You)
+	ed := e.Buf.Replace(start, end, []byte(s))
 	e.Sel = Selection{ed.Map(e.Sel.Anchor, true), ed.Map(e.Sel.Head, true)}
 	e.goal = -1
 }

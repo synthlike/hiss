@@ -6,8 +6,8 @@ import (
 	"slices"
 )
 
-// maxIdle is how many idle buffers stay open: ones agents opened that the
-// user hasn't looked at and that hold nothing to review or save. Beyond it
+// maxIdle is how many idle buffers stay open: ones trails and reviews opened
+// that the user hasn't looked at and that hold nothing to show or save. Beyond it
 // the least recently used are closed, so the language server and the
 // per-event scans don't grow with every file an agent reads.
 const maxIdle = 10
@@ -18,23 +18,8 @@ func (e *Editor) use(b *Buffer) {
 	b.used = e.useSeq
 }
 
-// Load reads path into a buffer without opening it in the editor. Its
-// version carries on from where it was when path was last closed, so an
-// agent's base version from before then is refused rather than misread.
-func (e *Editor) Load(path string) (*Buffer, error) {
-	b, err := Open(path)
-	if err != nil {
-		return nil, err
-	}
-	if v, ok := e.closed[b.Path]; ok {
-		b.Version, b.saved, b.logFrom = v, v, v
-	}
-	return b, nil
-}
-
 // closeBuffer is :bc: it closes the buffer on screen and shows the one used
-// before it, unless closing would lose unsaved changes, pending hunks or
-// trail steps.
+// before it, unless closing would lose unsaved changes or trail steps.
 func (e *Editor) closeBuffer() {
 	b := e.Buf
 	if why := e.holds(b); why != "" {
@@ -56,8 +41,6 @@ func (e *Editor) holds(b *Buffer) string {
 	switch {
 	case b.Dirty():
 		return "unsaved changes (:w, or :e! to drop them)"
-	case len(b.pending) > 0:
-		return plural(len(b.pending), "pending hunk") + " (:haa / :hra)"
 	case e.inTrail(b):
 		return "trail steps (:tc clears the trail)"
 	}
@@ -91,13 +74,6 @@ func (e *Editor) close(b *Buffer) {
 	if e.related.buf == b || e.related.want.buf == b {
 		e.related = relatedState{}
 	}
-	if b.Path != "" {
-		if e.closed == nil {
-			e.closed = map[string]int{}
-		}
-		// Past every version handed out, so none is reused for other text.
-		e.closed[b.Path] = b.Version + 1
-	}
 }
 
 // CloseIdle closes the least recently used idle buffers beyond maxIdle. The
@@ -105,7 +81,7 @@ func (e *Editor) close(b *Buffer) {
 func (e *Editor) CloseIdle() {
 	var idle []*Buffer
 	for _, b := range e.Bufs {
-		if !b.shown && !b.output && b != e.Buf && len(b.applied) == 0 && e.holds(b) == "" {
+		if !b.shown && !b.output && b != e.Buf && e.holds(b) == "" {
 			idle = append(idle, b)
 		}
 	}

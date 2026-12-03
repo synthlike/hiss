@@ -20,26 +20,17 @@ var commands = []command{
 	{[]string{"w!", "write!"}, "[path]", "write the buffer even if the file changed on disk", func(e *Editor, arg string) { e.write(arg, true) }},
 	{[]string{"e", "edit"}, "<path>", "open a file", (*Editor).openFile},
 	{[]string{"e!", "edit!"}, "", "reload the file from disk, discarding unsaved changes", func(e *Editor, _ string) { e.reloadFile() }},
-	{[]string{"bc", "buffer-close"}, "", "close the buffer, unless it has unsaved changes, pending hunks or trail steps", func(e *Editor, _ string) { e.closeBuffer() }},
+	{[]string{"bc", "buffer-close"}, "", "close the buffer, unless it has unsaved changes or trail steps", func(e *Editor, _ string) { e.closeBuffer() }},
 	{[]string{"q", "quit"}, "", "quit", func(e *Editor, _ string) { e.quit() }},
-	{[]string{"q!", "quit!"}, "", "quit, discarding unsaved changes and pending hunks", func(e *Editor, _ string) {
-		e.ForgetProposals()
-		e.Quit = true
-	}},
+	{[]string{"q!", "quit!"}, "", "quit, discarding unsaved changes", func(e *Editor, _ string) { e.Quit = true }},
 	{[]string{"wq", "write-quit"}, "", "write and quit", func(e *Editor, _ string) {
 		if e.save(false) {
 			e.quit()
 		}
 	}},
-	{[]string{"ha", "hunk-accept"}, "", "accept the hunk under the cursor", func(e *Editor, _ string) { e.reviewHunk(true, "") }},
-	{[]string{"hr", "hunk-reject"}, "[reason]", "reject the hunk, telling the agent why", func(e *Editor, arg string) { e.reviewHunk(false, arg) }},
-	{[]string{"sa", "set-accept"}, "", "accept the hunk's change set: what the agent proposed with it", func(e *Editor, _ string) { e.reviewSet(true, "") }},
-	{[]string{"sr", "set-reject"}, "[reason]", "reject the hunk's change set, telling the agent why", func(e *Editor, arg string) { e.reviewSet(false, arg) }},
-	{[]string{"su", "set-undo"}, "[reason]", "undo the agent's applied changes of a turn: the one under the cursor, or the newest", (*Editor).undoSet},
-	{[]string{"cc", "changes-clear"}, "", "clear the gutter marks on agents' changes", func(e *Editor, _ string) { e.clearChanges() }},
-	{[]string{"haa", "hunk-accept-all"}, "", "accept every pending hunk", func(e *Editor, _ string) { e.reviewAll(true, "") }},
-	{[]string{"hra", "hunk-reject-all"}, "[reason]", "reject every pending hunk", func(e *Editor, arg string) { e.reviewAll(false, arg) }},
-	{[]string{"c", "comment"}, "<text>", "comment on the hunk, line or trail step", (*Editor).comment},
+	{[]string{"ha", "hunk-accept"}, "", "accept the review hunk under the cursor", func(e *Editor, _ string) { e.reviewHunk(true, "") }},
+	{[]string{"hr", "hunk-reject"}, "[reason]", "reject the review hunk, telling the agent why", func(e *Editor, arg string) { e.reviewHunk(false, arg) }},
+	{[]string{"c", "comment"}, "<text>", "comment on the trail step or review hunk", (*Editor).comment},
 	{[]string{"rv", "review"}, "[rev]", "walk a change's hunks: uncommitted, else the last commit, or a revision or range", (*Editor).review},
 	{[]string{"pr", "pr-review"}, "<n>", "check out GitHub PR n, detached, and walk its hunks", (*Editor).openPR},
 	{[]string{"prd", "pr-done"}, "", "leave the PR: check out the branch :pr started from", func(e *Editor, _ string) { e.leavePR() }},
@@ -160,18 +151,13 @@ func (e *Editor) completeCommand() {
 	e.Cmd = common
 }
 
-// quit quits unless that would lose unsaved changes or pending proposals,
-// which agents would be left waiting on.
+// quit quits unless that would lose unsaved changes.
 func (e *Editor) quit() {
 	for _, b := range e.Bufs {
 		if b.Dirty() {
 			e.Msg = fmt.Sprintf("unsaved changes in %s (:q! to discard)", b.Name)
 			return
 		}
-	}
-	if n := e.PendingCount(); n > 0 {
-		e.Msg = plural(n, "pending hunk") + " (:haa / :hra to review them all, :q! to discard)"
-		return
 	}
 	e.Quit = true
 }

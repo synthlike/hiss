@@ -31,8 +31,8 @@ func TestShowReview(t *testing.T) {
 	git("init", "-q")
 	git("add", "-A")
 	git("commit", "-qm", "first")
-	call(t, cs, "propose_edit", map[string]any{"path": "main.go", "old_string": "func main() {}", "new_string": "func main() { run() }"})
-	call(t, cs, "propose_edit", map[string]any{"path": "other.go", "old_string": "package main", "new_string": "package other"})
+	os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() { run() }\n"), 0o600)
+	os.WriteFile(filepath.Join(root, "other.go"), []byte("package other\n"), 0o600)
 
 	res := call(t, cs, "show_review", map[string]any{"title": "x", "notes": []map[string]any{{"path": "main.go", "line": 3, "end_line": 1}}})
 	if !res.IsError || !strings.Contains(text(res), "note 1: end_line 1 is before line 3") {
@@ -53,8 +53,8 @@ func TestShowReview(t *testing.T) {
 		}
 	})
 
-	res = call(t, cs, "await_review", map[string]any{"review": true, "timeout_seconds": 1})
-	if got := text(res); !strings.HasPrefix(got, "Still waiting") {
+	res = call(t, cs, "await_review", map[string]any{"timeout_seconds": 1})
+	if got := text(res); !strings.HasPrefix(got, "Nothing new from the user yet") {
 		t.Errorf("before the user acts: %q", got)
 	}
 	go func() {
@@ -65,7 +65,7 @@ func TestShowReview(t *testing.T) {
 			}
 		})
 	}()
-	res = call(t, cs, "await_review", map[string]any{"review": true})
+	res = call(t, cs, "await_review", map[string]any{})
 	got := text(res)
 	for _, want := range []string{"the old text is back: no", "The user finished the review of the run call: 0 accepted, 1 rejected, 0 not reviewed."} {
 		if !strings.Contains(got, want) {
@@ -75,7 +75,7 @@ func TestShowReview(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(root, "main.go")); !strings.Contains(string(data), "func main() {}") {
 		t.Errorf("not reverted: %s", data)
 	}
-	res = call(t, cs, "await_review", map[string]any{"review": true})
+	res = call(t, cs, "await_review", map[string]any{})
 	if got := text(res); got != "The review is over.\n" {
 		t.Errorf("after: %q", got)
 	}

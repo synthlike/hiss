@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/synthlike/hiss/internal/text"
 )
 
 func TestTrailSaveLoad(t *testing.T) {
@@ -29,7 +27,7 @@ func TestTrailSaveLoad(t *testing.T) {
 	}
 
 	e.execute("trail-clear")
-	e.Buf.Replace(4, 5, []byte("C"), text.Origin{}) // line 3: c -> C
+	e.Buf.Replace(4, 5, []byte("C")) // line 3: c -> C
 	e.execute("trail-load " + file)
 	tr := e.trail
 	if tr == nil || len(tr.Steps) != 2 || tr.Title != "tour" || tr.Session != "" {

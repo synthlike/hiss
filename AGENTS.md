@@ -1,17 +1,16 @@
 # hiss
 
-A small modal terminal editor in Go where AI agents propose edits over MCP and the
-user reviews them inline. Aim for 80/20: small, pleasant and useful beats complete.
+A small modal terminal editor in Go to keep next to an AI agent. Over MCP, agents
+share trails and send the changes that matter for inline review; they edit with
+their own tools. Aim for 80/20: small, pleasant and useful beats complete.
 
 ## Layout
 
-- `cmd/hiss`: entry point (`hiss [file]`, `hiss setup`, `hiss mcp`, `hiss hook`,
-  `hiss hook watch`).
-- `internal/text`: immutable piece table with per-piece authorship (`Origin`) and
-  position mapping across edits.
+- `cmd/hiss`: entry point (`hiss [file]`, `hiss setup`, `hiss mcp`).
+- `internal/text`: immutable piece table with position mapping across edits.
 - `internal/core`: the event loop. One goroutine owns all editor state; input, MCP,
-  LSP, hooks and workers talk to it over channels and never touch state directly.
-- `internal/rpc`: the unix sockets between editors and `hiss mcp`/`hiss hook`; one
+  LSP and workers talk to it over channels and never touch state directly.
+- `internal/rpc`: the unix sockets between editors and `hiss mcp`; one
   per hiss, and calls go to the hiss paired with their agent session.
 - `internal/tools`: MCP tools, each defined once and run on the editor's loop.
 - `internal/ui`: tcell drawing and key names.

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,41 +41,6 @@ func TestGotoDefinition(t *testing.T) {
 	}
 }
 
-func TestGotoDefinitionThroughProposals(t *testing.T) {
-	e := newGoEditor(t, "package a\n\nfunc f() { g() }\n\nfunc g() {}\n")
-	f, run := lookupLSP(t, e)
-	propose(t, e, "package a\n", "package a\n\nvar x = 1\n") // two lines above everything
-	// The server sees the proposal applied: g() is on line 4, func g on 6.
-	f.locs = []lsp.Location{loc(e.Buf.Path, 6, 5)}
-	e.setHead(22) // the g of g()
-	keys(e, "g d")
-	run()
-	if len(f.asked) != 1 || f.asked[0] != (lsp.Position{Line: 4, Character: 11}) {
-		t.Errorf("asked about %+v, want 4:11 in the text with the proposal", f.asked)
-	}
-	if e.Sel.Head != 34 {
-		t.Errorf("cursor at %d, want 34 in the buffer", e.Sel.Head)
-	}
-}
-
-func TestGotoDefinitionFromProposedLine(t *testing.T) {
-	e := newGoEditor(t, "package a\n\nfunc f() {}\n\nfunc g() {}\n")
-	f, run := lookupLSP(t, e)
-	p := propose(t, e, "func f() {}", "func f() {\n\tg()\n}")
-	f.locs = []lsp.Location{loc(e.Buf.Path, 2, 5)} // f itself, inside the proposal
-	e.setHead(11)                                  // line 2
-	keys(e, "j j")                                 // the second proposed line
-	e.goal = 1                                     // on the g after the tab
-	keys(e, "g d")
-	run()
-	if len(f.asked) != 1 || f.asked[0] != (lsp.Position{Line: 3, Character: 1}) {
-		t.Errorf("asked about %+v, want 3:1 on the proposed line", f.asked)
-	}
-	if e.line() != e.Buf.Text.LineOf(p.Start) {
-		t.Errorf("on line %d, want the proposal's", e.line())
-	}
-}
-
 func TestFindReferences(t *testing.T) {
 	e := newGoEditor(t, "package a\n\nfunc g() {}\n")
 	e.Root = filepath.Dir(e.Buf.Path)
@@ -113,12 +77,10 @@ func TestLookupDroppedWhenMovedOn(t *testing.T) {
 func TestSymbolPicker(t *testing.T) {
 	e := newGoEditor(t, "package a\n\ntype T struct{ A int }\n\nfunc f() {}\n// end\n")
 	f, run := lookupLSP(t, e)
-	p := propose(t, e, "// end\n", "// end\n\nfunc g() {}\n")
 	f.syms = []lsp.Symbol{
 		{Name: "T", Kind: 23, Range: rng(2, 5, 6)},
 		{Name: "T.A", Kind: 8, Range: rng(2, 16, 17)},
 		{Name: "f", Kind: 12, Range: rng(4, 5, 6)},
-		{Name: "g", Kind: 12, Range: rng(7, 5, 6)}, // only in the proposal
 	}
 	keys(e, "space s")
 	run()
@@ -126,7 +88,7 @@ func TestSymbolPicker(t *testing.T) {
 		t.Fatalf("no picker; msg %q", e.Msg)
 	}
 	ms := e.Picker.Matches()
-	want := []string{"T struct", "T.A field", "f function", fmt.Sprintf("g function (#%d)", p.ID)}
+	want := []string{"T struct", "T.A field", "f function"}
 	if len(ms) != len(want) {
 		t.Fatalf("items %+v", ms)
 	}

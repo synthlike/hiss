@@ -2,20 +2,13 @@ package text
 
 import (
 	"bytes"
-	"fmt"
 	"testing"
 )
 
-var (
-	disk   = Origin{}
-	you    = Origin{Author: "you"}
-	claude = Origin{Author: "claude", Session: "s1", Turn: 3, Proposal: 7}
-)
-
-func TestEditsAndSpans(t *testing.T) {
-	a := New([]byte("hello world\n"), disk)
-	b := a.Replace(6, 11, []byte("there"), claude) // hello there\n
-	c := b.Insert(0, []byte("oh, "), you)          // oh, hello there\n
+func TestEdits(t *testing.T) {
+	a := New([]byte("hello world\n"))
+	b := a.Replace(6, 11, []byte("there")) // hello there\n
+	c := b.Insert(0, []byte("oh, "))       // oh, hello there\n
 
 	if got := a.String(); got != "hello world\n" {
 		t.Errorf("old snapshot changed: %q", got)
@@ -23,16 +16,15 @@ func TestEditsAndSpans(t *testing.T) {
 	if got := c.String(); got != "oh, hello there\n" {
 		t.Fatalf("got %q", got)
 	}
-	want := []Span{{0, 4, you}, {4, 10, disk}, {10, 15, claude}, {15, 16, disk}}
-	if got := c.Spans(0, c.Len()); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("spans\n got %v\nwant %v", got, want)
+	if got := c.Delete(0, 4).String(); got != "hello there\n" {
+		t.Errorf("delete: %q", got)
 	}
 }
 
 func TestTypingCoalesces(t *testing.T) {
-	x := New([]byte("ab"), disk)
+	x := New([]byte("ab"))
 	for i, c := range []byte("xyz") {
-		x = x.Insert(1+i, []byte{c}, you)
+		x = x.Insert(1+i, []byte{c})
 	}
 	if got := x.String(); got != "axyzb" {
 		t.Fatalf("got %q", got)
@@ -43,7 +35,7 @@ func TestTypingCoalesces(t *testing.T) {
 }
 
 func TestLines(t *testing.T) {
-	x := New([]byte("one\ntwo\n"), disk).Insert(4, []byte("1.5\n"), you)
+	x := New([]byte("one\ntwo\n")).Insert(4, []byte("1.5\n"))
 	// one\n1.5\ntwo\n
 	if n := x.LineCount(); n != 4 {
 		t.Errorf("LineCount = %d, want 4", n)
@@ -71,7 +63,7 @@ func TestLines(t *testing.T) {
 
 func TestZeroValue(t *testing.T) {
 	var x Text
-	x = x.Insert(0, []byte("hi"), you)
+	x = x.Insert(0, []byte("hi"))
 	if x.String() != "hi" || x.LineCount() != 1 {
 		t.Errorf("got %q lines=%d", x.String(), x.LineCount())
 	}
@@ -99,42 +91,30 @@ func TestEditMap(t *testing.T) {
 }
 
 // model is a byte-per-byte reference implementation.
-type model struct {
-	b []byte
-	o []Origin
-}
+type model struct{ b []byte }
 
-func (m model) replace(start, end int, s []byte, o Origin) model {
-	var n model
-	n.b = append(append(append([]byte{}, m.b[:start]...), s...), m.b[end:]...)
-	n.o = append([]Origin{}, m.o[:start]...)
-	for range s {
-		n.o = append(n.o, o)
-	}
-	n.o = append(n.o, m.o[end:]...)
-	return n
+func (m model) replace(start, end int, s []byte) model {
+	return model{append(append(append([]byte{}, m.b[:start]...), s...), m.b[end:]...)}
 }
 
 func FuzzReplace(f *testing.F) {
 	f.Add([]byte("hello\nworld\n"), []byte{0, 3, 1, 'x', 5, 0, 2, 9, 9, 1, 'y', 1, 4, 4, 2})
 	f.Add([]byte(""), []byte{2, 0, 0, 0, '\n'})
 	f.Fuzz(func(t *testing.T, init, ops []byte) {
-		origins := []Origin{disk, you, claude}
 		type version struct {
 			t Text
 			m model
 		}
-		m0 := model{b: append([]byte{}, init...), o: make([]Origin, len(init))}
-		vs := []version{{New(append([]byte{}, init...), disk), m0}}
+		m0 := model{b: append([]byte{}, init...)}
+		vs := []version{{New(append([]byte{}, init...)), m0}}
 		for len(ops) >= 5 {
 			v := vs[int(ops[0])%len(vs)] // edit any version, not just the latest
 			n := v.m.b
 			start := int(ops[1]) % (len(n) + 1)
 			end := start + int(ops[2])%(len(n)-start+1)
 			s := bytes.Repeat([]byte{ops[3]}, int(ops[4])%4)
-			o := origins[int(ops[4])%len(origins)]
 			ops = ops[5:]
-			vs = append(vs, version{v.t.Replace(start, end, s, o), v.m.replace(start, end, s, o)})
+			vs = append(vs, version{v.t.Replace(start, end, s), v.m.replace(start, end, s)})
 		}
 		for i, v := range vs {
 			checkAgainst(t, i, v.t, v.m)
@@ -145,9 +125,9 @@ func FuzzReplace(f *testing.F) {
 // BenchmarkLinesAtEnd looks up the last screenful of a 100k-line file with a
 // few edits in it, as drawing at the end of a long file does.
 func BenchmarkLinesAtEnd(b *testing.B) {
-	x := New(bytes.Repeat([]byte("some line of text\n"), 100_000), disk)
+	x := New(bytes.Repeat([]byte("some line of text\n"), 100_000))
 	for i := range 10 {
-		x = x.Insert(x.LineStart(i*10_000), []byte("typed\n"), you)
+		x = x.Insert(x.LineStart(i*10_000), []byte("typed\n"))
 	}
 	n := x.LineCount()
 	for b.Loop() {
@@ -161,13 +141,6 @@ func checkAgainst(t *testing.T, i int, x Text, m model) {
 	t.Helper()
 	if !bytes.Equal(x.Bytes(), m.b) {
 		t.Fatalf("v%d: text %q, want %q", i, x.Bytes(), m.b)
-	}
-	for _, s := range x.Spans(0, x.Len()) {
-		for j := s.Start; j < s.End; j++ {
-			if m.o[j] != s.Origin {
-				t.Fatalf("v%d: origin at %d = %v, want %v", i, j, s.Origin, m.o[j])
-			}
-		}
 	}
 	nls := bytes.Count(m.b, nl)
 	if x.LineCount() != nls+1 {

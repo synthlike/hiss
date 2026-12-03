@@ -8,7 +8,7 @@ import (
 )
 
 func TestDrawSearch(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.txt", Name: "a.txt", Text: text.New([]byte("one two\ntwo\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.txt", Name: "a.txt", Text: text.New([]byte("one two\ntwo\n"))})
 	ed.Resize(20, 6)
 	for _, k := range []string{"/", "t", "w", "o"} {
 		ed.HandleKey(k)

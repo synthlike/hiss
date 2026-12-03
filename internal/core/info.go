@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"strings"
 	"unicode/utf8"
 )
@@ -11,41 +10,6 @@ import (
 // infoRows rows, and the text area gives up the rows past the first.
 
 const infoRows = 3
-
-// HunkInfo returns the message area's rows for the hunk under the cursor, or
-// nil when it shows something else: the command line, a message, or a
-// problem on a proposed line.
-func (e *Editor) HunkInfo() []string {
-	if e.Mode == Command || e.Mode == Search || e.Msg != "" {
-		return nil
-	}
-	hk := e.HunkAtCursor()
-	if hk == nil || e.DiffRow() > 0 && e.DiagAtCursor() != nil {
-		return nil
-	}
-	info := fmt.Sprintf("#%d %s", hk.P.ID, hk.P.Agent)
-	r, total := e.SetProgress(hk.P)
-	if total > 1 {
-		info += fmt.Sprintf(" (set %d/%d reviewed)", r, total)
-	}
-	if hk.P.Rationale != "" {
-		info += ": " + strings.Join(strings.Fields(hk.P.Rationale), " ")
-	}
-	accept := "accept"
-	if hk.P.Run {
-		info += "  ▶ " + e.runNote(hk.P)
-		accept = "accept and run"
-	}
-	switch {
-	case hk.Tweaked:
-		info += "  (editing: + " + accept + " as edited · - restore and reject)"
-	case total > 1:
-		info += "  (+ " + accept + " · - reject · # comment · :sa the set)"
-	default:
-		info += "  (+ " + accept + " · - reject · # comment)"
-	}
-	return e.infoRows(info)
-}
 
 // MsgLines returns the message's rows, or nil when there is none or the
 // command line shows instead.
@@ -84,4 +48,4 @@ func (e *Editor) infoRows(info string) []string {
 
 // MessageRows returns the rows under the status line: one, or more while
 // the message or the hunk info wraps.
-func (e *Editor) MessageRows() int { return max(len(e.MsgLines()), len(e.HunkInfo()), 1) }
+func (e *Editor) MessageRows() int { return max(len(e.MsgLines()), 1) }

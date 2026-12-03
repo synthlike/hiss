@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -109,46 +108,4 @@ func (e *Editor) pickerKey(k string) {
 			p.Query, p.Selected = p.Query+k, 0
 		}
 	}
-}
-
-// openHunkPicker lists pending hunks in all buffers; enter jumps to one.
-func (e *Editor) openHunkPicker() {
-	p := &Picker{Title: "hunks"}
-	for _, b := range e.Bufs {
-		for _, q := range b.pending {
-			detail := fmt.Sprintf("#%d %s", q.ID, q.Agent)
-			if q.Rationale != "" {
-				detail += ": " + q.Rationale
-			}
-			p.Items = append(p.Items, PickItem{
-				Label:  fmt.Sprintf("%s:%d", b.Name, b.Text.LineOf(q.Start)+1),
-				Detail: detail,
-				Run:    func(e *Editor) { e.jumpToProposal(q) },
-			})
-		}
-	}
-	if len(p.Items) == 0 {
-		e.Msg = "no pending hunks"
-		return
-	}
-	e.Picker = p
-}
-
-func (e *Editor) jumpToProposal(p *Proposal) {
-	if p.Status != Pending {
-		e.Msg = fmt.Sprintf("#%d is %s", p.ID, p.Status)
-		return
-	}
-	e.pushJump()
-	e.SwitchTo(p.Buf)
-	e.showHunk(p)
-}
-
-// showHunk puts the cursor on p's first line and scrolls its hunk into view
-// (see showLines).
-func (e *Editor) showHunk(p *Proposal) {
-	t := p.Buf.Text
-	first := t.LineOf(p.Start)
-	e.setHead(t.LineStart(first))
-	e.showLines(first, t.LineOf(max(p.End-1, p.Start)))
 }

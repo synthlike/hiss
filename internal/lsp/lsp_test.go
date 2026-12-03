@@ -91,7 +91,7 @@ func changedText(t *testing.T, m incoming) string {
 
 func TestHandshakeComesFirst(t *testing.T) {
 	c, s := newFake(t, nil)
-	c.Open("/proj/a.go", "go", 1, text.New([]byte("package a\n"), text.Origin{}))
+	c.Open("/proj/a.go", "go", 1, text.New([]byte("package a\n")))
 	s.initialize("utf-8")
 	m := s.expect("textDocument/didOpen")
 	if !strings.Contains(string(m.Params), `"uri":"file:///proj/a.go"`) || !strings.Contains(string(m.Params), `package a\n`) {
@@ -128,11 +128,11 @@ func TestRefusedInitialize(t *testing.T) {
 
 func TestQueuedChangesCoalesce(t *testing.T) {
 	c, s := newFake(t, nil)
-	t0 := text.New([]byte("a"), text.Origin{})
+	t0 := text.New([]byte("a"))
 	c.Open("/proj/a.go", "go", 1, t0)
-	t1 := t0.Insert(1, []byte("b"), text.Origin{})
+	t1 := t0.Insert(1, []byte("b"))
 	c.Change("/proj/a.go", 2, t1)
-	c.Change("/proj/a.go", 3, t1.Insert(2, []byte("c"), text.Origin{}))
+	c.Change("/proj/a.go", 3, t1.Insert(2, []byte("c")))
 	s.initialize("utf-8")
 	s.expect("textDocument/didOpen")
 	if got := changedText(t, s.expect("textDocument/didChange")); got != "abc" {
@@ -146,9 +146,9 @@ func TestPulledDiagnostics(t *testing.T) {
 	got := make(chan Diagnostics, 1)
 	c, s := newFake(t, func(d Diagnostics) { got <- d })
 	c.pull = true
-	t0 := text.New([]byte("a"), text.Origin{})
+	t0 := text.New([]byte("a"))
 	c.Open("/proj/a.ts", "typescript", 1, t0)
-	c.Change("/proj/a.ts", 2, t0.Insert(1, []byte("b"), text.Origin{}))
+	c.Change("/proj/a.ts", 2, t0.Insert(1, []byte("b")))
 	s.initialize("")
 	s.expect("textDocument/didOpen")
 	s.expect("textDocument/diagnostic")
@@ -390,7 +390,7 @@ func TestGopls(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Shutdown(5 * time.Second)
-	c.Open(path, srv.Lang, 1, text.New([]byte(src), text.Origin{}))
+	c.Open(path, srv.Lang, 1, text.New([]byte(src)))
 	deadline := time.After(30 * time.Second)
 	for {
 		select {
@@ -426,7 +426,7 @@ func TestGoplsDefinition(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Shutdown(5 * time.Second)
-	c.Open(path, srv.Lang, 1, text.New([]byte(src), text.Origin{}))
+	c.Open(path, srv.Lang, 1, text.New([]byte(src)))
 	locs, err := c.Definition(path, Position{2, 22}, 30*time.Second) // the g in "return g()"
 	if err != nil || len(locs) != 1 || locs[0].Path != path || locs[0].Range.Start != (Position{4, 5}) {
 		t.Errorf("Definition = %+v, %v", locs, err)

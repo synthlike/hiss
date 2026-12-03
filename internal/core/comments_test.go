@@ -5,113 +5,31 @@ import (
 	"testing"
 )
 
-func TestCommentReplyAndDelivery(t *testing.T) {
-	e := newEditor(t, "x := 1\n")
-	p := propose(t, e, "1", "2")
-	keys(e, "] h")
-	e.execute("comment why two?")
-	e.execute("comment   ")
-	if len(p.Thread) != 1 || p.Thread[0].Text != "why two?" {
-		t.Fatalf("thread = %+v (msg %q)", p.Thread, e.Msg)
+func TestTakeNews(t *testing.T) {
+	e := newEditor(t, "a\nb\n")
+	e.CallFrom("s1")
+	if n := e.TakeNews(); n.Showing != "" || len(n.Comments) != 0 {
+		t.Fatalf("no trail: %+v", n)
 	}
-	ds := e.TakeComments([]*Proposal{p})
-	if len(ds) != 1 || ds[0].Text != "why two?" || len(e.TakeComments([]*Proposal{p})) != 0 {
-		t.Errorf("deliveries = %+v", ds)
-	}
-	if err := e.Reply("claude", p.ID, "because the spec says so"); err != nil {
+	if err := e.ShowTrail("claude", "tour", []StepInput{{Path: e.Buf.Path, Line: 2, Note: "b"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Reply("claude", 99, "x"); err == nil {
-		t.Error("reply to unknown proposal accepted")
+	e.execute("comment why b?")
+	e.CallFrom("s2")
+	if n := e.TakeNews(); n.Showing != "" || len(n.Comments) != 0 {
+		t.Errorf("another session took s1's news: %+v", n)
 	}
-	if h := e.HunkAtCursor(); h == nil || len(h.Notes) != 2 || !h.Notes[0].Mine || h.Notes[1].Mine {
-		t.Errorf("notes = %+v", h)
+	e.CallFrom("s1")
+	n := e.TakeNews()
+	if n.Showing != "trail" || len(n.Comments) != 1 || n.Comments[0].Text != "why b?" || n.Comments[0].Step.N != 1 {
+		t.Fatalf("news = %+v", n)
 	}
-}
-
-func TestWatchComments(t *testing.T) {
-	e := newEditor(t, "a\n")
-	e.Hook(HookEvent{SessionID: "s1", Event: "UserPromptSubmit"})
-	e.Hook(HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__propose_edit"})
-	p := propose(t, e, "a", "b")
-	if r := e.WatchComments("s1", "w1", true); r.Superseded {
-		t.Fatal("first watcher superseded")
+	if n := e.TakeNews(); len(n.Comments) != 0 {
+		t.Error("a comment delivered twice")
 	}
-	keys(e, "] h")
-	e.execute("comment no")
-	if r := e.WatchComments("s1", "w1", false); len(r.Comments) != 1 || r.Comments[0].Proposal != p {
-		t.Errorf("deliveries = %+v", r.Comments)
-	}
-	e.WatchComments("s1", "w2", true)
-	if r := e.WatchComments("s1", "w1", false); !r.Superseded {
-		t.Error("older watcher not superseded by newer")
-	}
-	e.Hook(HookEvent{SessionID: "s1", Event: "UserPromptSubmit"})
-	if r := e.WatchComments("s1", "w2", false); !r.Superseded {
-		t.Error("watcher not superseded by a new turn")
-	}
-	if r := e.WatchComments("nope", "w", true); !r.Superseded {
-		t.Error("unknown session should supersede")
-	}
-}
-
-func TestWatchReportsFinishedReview(t *testing.T) {
-	e := newEditor(t, "a b\n")
-	e.Hook(HookEvent{SessionID: "s1", Event: "PreToolUse", ToolName: "mcp__hiss__propose_edit"})
-	first, second := propose(t, e, "a", "A"), propose(t, e, "b", "B")
-	if r := e.WatchComments("s1", "w1", true); len(r.Reviewed) != 0 {
-		t.Fatal("reported before any review")
-	}
-	keys(e, "] h +") // accept the first
-	if r := e.WatchComments("s1", "w1", false); len(r.Reviewed) != 0 {
-		t.Fatal("reported with a proposal still pending")
-	}
-	e.execute("hunk-reject not now") // the cursor moved on to the second
-	r := e.WatchComments("s1", "w1", false)
-	if len(r.Reviewed) != 2 || r.Reviewed[0] != first || r.Reviewed[1] != second || second.Status != Rejected {
-		t.Fatalf("reviewed = %+v (second %s)", r.Reviewed, second.Status)
-	}
-	if r := e.WatchComments("s1", "w1", false); len(r.Reviewed) != 0 {
-		t.Error("reported the same review twice")
-	}
-	if r := e.WatchComments("s1", "w2", true); len(r.Reviewed) != 0 {
-		t.Error("a watcher with nothing pending should not report a review")
-	}
-}
-
-func TestWithdrawAndSupersede(t *testing.T) {
-	e := newEditor(t, "a b\n")
-	old := propose(t, e, "a", "A")
-	keys(e, "] h")
-	e.execute("comment uppercase both")
-	undo, err := e.Withdraw("claude", old.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ps, err := e.ProposeEdit("claude", e.Buf.Path, "a b", "A B", false, nil, "")
-	if err != nil {
-		t.Fatalf("revision overlapping the withdrawn proposal: %v", err)
-	}
-	e.Supersede(old, ps[0])
-	if old.Status != Superseded || len(ps[0].Thread) != 1 || e.PendingCount() != 1 {
-		t.Errorf("old=%s thread=%d pending=%d", old.Status, len(ps[0].Thread), e.PendingCount())
-	}
-	_ = undo
-
-	other := propose(t, e, "\n", "!\n")
-	undo, err = e.Withdraw("claude", other.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	undo()
-	if e.PendingCount() != 2 || other.Status != Pending {
-		t.Errorf("undo did not restore: pending=%d", e.PendingCount())
-	}
-	if _, err := e.Withdraw("someone-else", other.ID); err == nil {
-		t.Error("withdrew another agent's proposal")
-	}
-	if _, err := e.Withdraw("claude", old.ID); err == nil {
-		t.Error("withdrew a superseded proposal")
+	e.execute("trail-clear")
+	if n := e.TakeNews(); n.Showing != "" {
+		t.Errorf("after :tc: %+v", n)
 	}
 }
 

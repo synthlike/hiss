@@ -9,7 +9,7 @@ import (
 )
 
 func TestDrawPicker(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"))})
 	ed.Resize(50, 12)
 	ed.Picker = &core.Picker{Title: "pending hunks", Items: []core.PickItem{
 		{Label: "a.go:3", Detail: "#1 claude: rename"},

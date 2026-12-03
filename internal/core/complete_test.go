@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/synthlike/hiss/internal/text"
 )
 
 // project makes a directory with files (not a git repository, so they're
@@ -90,7 +88,7 @@ func TestCommandsWithoutPathsKeepTheirHints(t *testing.T) {
 func TestGotoFile(t *testing.T) {
 	e := project(t, "sub/b.txt", "notes.md")
 	e.openFile("notes.md")
-	e.Buf.Replace(0, e.Buf.Text.Len(), []byte("see (sub/b.txt:2:3), or nope.txt\n"), text.Origin{})
+	e.Buf.Replace(0, e.Buf.Text.Len(), []byte("see (sub/b.txt:2:3), or nope.txt\n"))
 	e.Sel = Selection{6, 6} // on "sub"
 	keys(e, "g f")
 	if !strings.HasSuffix(e.Buf.Path, filepath.Join("sub", "b.txt")) || e.line() != 1 {

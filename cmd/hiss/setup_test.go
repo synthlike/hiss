@@ -22,7 +22,7 @@ func TestSetupWriteMerges(t *testing.T) {
   "hooks": {"Stop": [
     {"hooks": [{"type": "command", "command": "say done && true"}]},
     {"hooks": [{"type": "command", "command": "/old/place/hiss hook"}]}
-  ]}
+  ], "PreToolUse": [{"matcher": "mcp__hiss__.*", "hooks": [{"type": "command", "command": "/old/place/hiss hook"}]}]}
 }`
 	if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
 		t.Fatal(err)
@@ -49,15 +49,11 @@ func TestSetupWriteMerges(t *testing.T) {
 		t.Errorf("permissions = %+v", s.Permissions)
 	}
 	stop := s.Hooks["Stop"]
-	if len(stop) != 2 || stop[0].Hooks[0].Command != "say done && true" ||
-		!strings.HasSuffix(stop[1].Hooks[1].Command, " hook watch") {
-		t.Errorf("Stop = %+v: want the user's hook kept, the old hiss one replaced", stop)
+	if len(stop) != 1 || stop[0].Hooks[0].Command != "say done && true" || len(s.Hooks) != 1 {
+		t.Errorf("hooks = %+v: want the user's kept and hiss's old one gone", s.Hooks)
 	}
 	if !strings.Contains(string(got), "say done && true") {
 		t.Error("& in the user's command was escaped")
-	}
-	if len(s.Hooks) != 7 {
-		t.Errorf("%d hook events", len(s.Hooks))
 	}
 
 	if err := runSetupWrite(root, io.Discard); err != nil {

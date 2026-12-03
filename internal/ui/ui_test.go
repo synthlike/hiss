@@ -45,7 +45,7 @@ func (g *grid) Put(x, y int, str string, style tcell.Style) (string, int) {
 func (g *grid) row(y int) string { return strings.TrimRight(string(g.cells[y]), " ") }
 
 func TestDraw(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("a\tb\nxy\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("a\tb\nxy\n"))})
 	ed.Resize(20, 6)
 	ed.HandleKey("j")
 	ed.HandleKey("l")
@@ -69,7 +69,7 @@ func TestDraw(t *testing.T) {
 func TestDrawEnv(t *testing.T) {
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, ".hissrun"), []byte("[env]\nname = dev\n"), 0o600)
-	ed := core.New(&core.Buffer{Path: filepath.Join(root, "a.sql"), Name: "a.sql", Text: text.New(nil, text.Origin{})})
+	ed := core.New(&core.Buffer{Path: filepath.Join(root, "a.sql"), Name: "a.sql", Text: text.New(nil)})
 	ed.Root = root
 	ed.Resize(40, 6)
 	g := newGrid(40, 6)
@@ -82,7 +82,7 @@ func TestDrawEnv(t *testing.T) {
 	}
 
 	os.WriteFile(filepath.Join(root, ".hissrun"), []byte("[env]\nname = prod\nconfirm = true\n"), 0o600)
-	ed = core.New(&core.Buffer{Path: filepath.Join(root, "a.sql"), Name: "a.sql", Text: text.New(nil, text.Origin{})})
+	ed = core.New(&core.Buffer{Path: filepath.Join(root, "a.sql"), Name: "a.sql", Text: text.New(nil)})
 	ed.Root = root
 	ed.Resize(40, 6)
 	g = newGrid(40, 6)
@@ -97,7 +97,7 @@ func TestDrawEnv(t *testing.T) {
 }
 
 func TestDrawDiagnostics(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("ok\nvar x = y\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("ok\nvar x = y\n"))})
 	ed.Resize(30, 6)
 	rng := lsp.Range{Start: lsp.Position{Line: 1, Character: 8}, End: lsp.Position{Line: 1, Character: 9}}
 	ed.SetDiagnostics(lsp.Diagnostics{Path: "/p/a.go", Version: -1, UTF8: true, Diags: []lsp.Diagnostic{
@@ -128,47 +128,6 @@ func TestDrawDiagnostics(t *testing.T) {
 	}
 }
 
-func TestDrawDiagnosticsOnHunk(t *testing.T) {
-	dir := t.TempDir()
-	b, err := core.Open(dir + "/a.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.Text = text.New([]byte("package a\nfunc f() {}\n"), text.Origin{})
-	ed := core.New(b)
-	ed.Resize(60, 10)
-	if _, err := ed.ProposeEdit("claude", b.Path, "func f() {}", "func f() { x }", false, nil, "use x"); err != nil {
-		t.Fatal(err)
-	}
-	rng := lsp.Range{Start: lsp.Position{Line: 1, Character: 11}, End: lsp.Position{Line: 1, Character: 12}}
-	ed.SetDiagnostics(lsp.Diagnostics{Path: b.Path, Version: -1, UTF8: true, Diags: []lsp.Diagnostic{
-		{Range: rng, Severity: lsp.Error, Message: "undefined: x"}}})
-	ed.HandleKey("j")
-	g := newGrid(60, 10)
-	Draw(g, ed)
-	var plus int
-	for y := range 10 {
-		if strings.HasPrefix(g.row(y), "+") {
-			plus = y
-		}
-	}
-	if got := g.row(plus); got != "+●   func f() { x }" {
-		t.Fatalf("proposed line = %q, want a mark after the +", got)
-	}
-	if g.styles[plus][16].GetUnderlineStyle() != tcell.UnderlineStyleCurly || g.styles[plus][15].HasUnderline() {
-		t.Error("only x should be underlined")
-	}
-	if got := g.row(9); !strings.HasPrefix(got, "#1 claude: use x") {
-		t.Errorf("message line on the old line = %q, want the hunk's info", got)
-	}
-	ed.HandleKey("j")
-	g = newGrid(60, 10)
-	Draw(g, ed)
-	if got := g.row(9); got != "undefined: x" {
-		t.Errorf("message line on the proposed line = %q, want its problem", got)
-	}
-}
-
 func TestKeyName(t *testing.T) {
 	cases := []struct {
 		ev   *tcell.EventKey
@@ -188,72 +147,9 @@ func TestKeyName(t *testing.T) {
 	}
 }
 
-func TestDrawHunk(t *testing.T) {
-	dir := t.TempDir()
-	b, err := core.Open(dir + "/f.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.Text = text.New([]byte("one\ntwo\nthree\n"), text.Origin{})
-	ed := core.New(b)
-	ed.Root = dir
-	ed.Resize(60, 9)
-	if _, err := ed.ProposeEdit("claude", b.Path, "two\n", "2\nTWO\n", false, nil, "spell it out"); err != nil {
-		t.Fatal(err)
-	}
-	if err := ed.Reply("claude", 1, "spelled out"); err != nil {
-		t.Fatal(err)
-	}
-	ed.Toast = core.Toast{} // the "replied" toast would cover the top rows
-	ed.HandleKey("j")
-	g := newGrid(60, 9)
-	Draw(g, ed)
-	want := []string{"   1 one", "▸    #1 claude: spell it out", "-  2 two", "+    2", "+    TWO", "┆    claude: spelled out", "   3 three"}
-	for y, w := range want {
-		if got := g.row(y); got != strings.TrimRight(w, " ") {
-			t.Errorf("row %d = %q, want %q", y, got, w)
-		}
-	}
-	if !strings.Contains(g.row(7), "1 pending") {
-		t.Errorf("status = %q", g.row(7))
-	}
-	if got := g.row(8); !strings.HasPrefix(got, "#1 claude: spell it out") {
-		t.Errorf("info = %q", got)
-	}
-}
-
-func TestDrawCursorInTallHunk(t *testing.T) {
-	dir := t.TempDir()
-	b, err := core.Open(dir + "/f.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.Text = text.New([]byte("a\nb\nc\n"), text.Origin{})
-	ed := core.New(b)
-	ed.Root = dir
-	ed.Resize(60, 5) // three text rows
-	if _, err := ed.ProposeEdit("claude", b.Path, "b\n", "1\n2\n3\n4\n5\n6\n", false, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	ed.Toast = core.Toast{}
-	for range 5 {
-		ed.HandleKey("j")
-	}
-	g := newGrid(60, 5)
-	Draw(g, ed)
-	for y, want := range []string{"+    2", "+    3", "+    4"} {
-		if got := g.row(y); got != want {
-			t.Errorf("row %d = %q, want %q", y, got, want)
-		}
-	}
-	if !g.styles[2][0].HasReverse() || g.styles[1][0].HasReverse() {
-		t.Error("cursor row should be the highlighted + line")
-	}
-}
-
 func TestDrawHighlightsGo(t *testing.T) {
 	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go",
-		Text: text.New([]byte("x := `raw\nstill raw` // c\nreturn 1\n"), text.Origin{})})
+		Text: text.New([]byte("x := `raw\nstill raw` // c\nreturn 1\n"))})
 	ed.Resize(40, 6)
 	ed.HandleKey("j") // keep the cursor off the cells checked below
 	ed.HandleKey("j")
@@ -279,18 +175,20 @@ func TestDrawHighlightsGo(t *testing.T) {
 }
 
 func TestAgentStatus(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"))})
 	ed.Resize(60, 4)
-	ed.Hook(core.HookEvent{SessionID: "s1", Event: "UserPromptSubmit"})
-	ed.Hook(core.HookEvent{SessionID: "s1", Event: "Notification", NotificationType: "permission_prompt",
-		Message: "Claude needs your permission to use Bash"})
+	if got := agentStatus(ed); got != "" {
+		t.Errorf("before any call: %q", got)
+	}
+	ed.CallFrom("s1")
+	if got := agentStatus(ed); got != "○ claude-code" {
+		t.Errorf("paired: %q", got)
+	}
+	ed.MarkAwaiting()
 	g := newGrid(60, 4)
 	Draw(g, ed)
-	if got := g.row(2); !strings.HasSuffix(got, "● claude-code · needs you  1:1") {
+	if got := g.row(2); !strings.HasSuffix(got, "◆ claude-code · review  1:1") {
 		t.Errorf("status = %q", got)
-	}
-	if got := g.row(3); got != "claude-code: Claude needs your permission to use Bash" {
-		t.Errorf("message = %q", got)
 	}
 }
 
@@ -364,40 +262,24 @@ func TestDrawWrapped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Text = text.New([]byte("hello world again\nx\n"), text.Origin{})
+	b.Text = text.New([]byte("hello world again\nx\n"))
 	ed := core.New(b)
 	ed.Root = dir
 	ed.Resize(15, 12) // 10 columns of text after the gutter
-	if _, err := ed.ProposeEdit("claude", b.Path, "x\n", "one two three four\n", false, nil, ""); err != nil {
-		t.Fatal(err)
-	}
-	ed.Toast = core.Toast{}
-	ed.HandleKey("j")
-	ed.HandleKey("j") // on the proposed line
 	g := newGrid(15, 12)
 	Draw(g, ed)
-	want := []string{"   1 hello", "     world", "     again", "-  2 x", "+    one two", "     three four", "   3"}
+	want := []string{"   1 hello", "     world", "     again", "   2 x", "   3"}
 	for y, w := range want {
 		if got := g.row(y); got != w {
 			t.Errorf("row %d = %q, want %q", y, got, w)
 		}
 	}
-	if !g.styles[5][0].HasReverse() || g.styles[3][0].HasReverse() {
-		t.Error("the cursor's proposed line should be reversed on all its rows")
-	}
 }
 
-func TestAgentSpinner(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"), text.Origin{})})
-	ed.Resize(60, 4)
-	ed.Hook(core.HookEvent{SessionID: "s1", Event: "UserPromptSubmit"})
-	got := agentStatus(ed)
-	if r := []rune(got); !strings.ContainsRune(string(spinnerFrames), r[0]) || string(r[1:]) != " claude-code" || tickFor(ed) != spinnerTick {
-		t.Errorf("working: %q, tick %s", got, tickFor(ed))
-	}
-	ed.Hook(core.HookEvent{SessionID: "s1", Event: "Stop"})
-	if got := agentStatus(ed); got != "○ claude-code" || tickFor(ed) != time.Second {
-		t.Errorf("idle: %q, tick %s", got, tickFor(ed))
+func TestSpinner(t *testing.T) {
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("x\n"))})
+	if tickFor(ed) != time.Second {
+		t.Errorf("idle tick %s", tickFor(ed))
 	}
 	a := time.Unix(0, 0)
 	if spinner(a) == spinner(a.Add(spinnerTick)) || spinner(a) != spinner(a.Add(time.Duration(len(spinnerFrames))*spinnerTick)) {
@@ -406,7 +288,7 @@ func TestAgentSpinner(t *testing.T) {
 }
 
 func TestDrawControlCharacters(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.txt", Name: "a.txt", Text: text.New([]byte("x\ry\x1b[2Jz\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.txt", Name: "a.txt", Text: text.New([]byte("x\ry\x1b[2Jz\n"))})
 	ed.Resize(20, 8)
 	ed.Msg = "one\n\ntwo"
 	g := newGrid(20, 8)
@@ -424,7 +306,7 @@ func TestDrawControlCharacters(t *testing.T) {
 }
 
 func TestDrawWrappedMessage(t *testing.T) {
-	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("a\nb\nc\n"), text.Origin{})})
+	ed := core.New(&core.Buffer{Path: "/p/a.go", Name: "a.go", Text: text.New([]byte("a\nb\nc\n"))})
 	ed.Resize(20, 8)
 	ed.Msg = "sending failed: Can not approve your own pull request"
 	g := newGrid(20, 8)

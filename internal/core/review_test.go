@@ -112,9 +112,6 @@ func TestReviewCommit(t *testing.T) {
 	if len(rows) != 2 || rows[0].Text != "1. +2 -1" || !rows[1].Removed || rows[1].Text != "two" {
 		t.Errorf("rows %+v", rows)
 	}
-	if got := e.ChangedLines(); len(got) != 2 || !got[1] || !got[2] {
-		t.Errorf("changed lines %v", got)
-	}
 	if got := e.ReviewLines(); len(got) != 2 || !got[1] || !got[2] {
 		t.Errorf("review lines %v", got)
 	}
@@ -242,7 +239,7 @@ func TestReviewCommentsReachTheAgent(t *testing.T) {
 	turn(e, "s")
 	e.review("")
 	e.comment("why?")
-	ds := e.SessionComments("s")
+	ds := sessionComments(e, "s")
 	if len(ds) != 1 || ds[0].Review != "uncommitted changes" || ds[0].Text != "why?" {
 		t.Errorf("delivered %+v", ds)
 	}
@@ -286,7 +283,7 @@ func TestReviewAcceptRejectFinish(t *testing.T) {
 	if !e.trail.finished {
 		t.Error("deciding the last hunk doesn't finish the review")
 	}
-	ds := e.SessionComments("s")
+	ds := sessionComments(e, "s")
 	if len(ds) != 2 || !strings.HasSuffix(ds[0].Text, "the old text is back: nope") {
 		t.Fatalf("delivered %+v", ds)
 	}
@@ -294,7 +291,7 @@ func TestReviewAcceptRejectFinish(t *testing.T) {
 	if !strings.Contains(r, "1 accepted, 1 rejected, 0 not reviewed") || !strings.Contains(r, "rejected a.txt:") || !strings.HasSuffix(r, ": nope\n") {
 		t.Errorf("report %q", r)
 	}
-	if len(e.SessionComments("s")) != 0 {
+	if len(sessionComments(e, "s")) != 0 {
 		t.Error("told twice")
 	}
 	keys(e, ": r f enter")
@@ -387,9 +384,9 @@ func TestReviewFinishEarly(t *testing.T) {
 	if e.Msg != "finished the review: 1 accepted, 0 rejected, 1 not reviewed" {
 		t.Errorf("msg %q", e.Msg)
 	}
-	ds, done := e.TakeReview()
-	if !done || len(ds) != 1 || !strings.HasSuffix(ds[0].Report, "They said: ok\n") {
-		t.Errorf("done %v, %+v", done, ds)
+	n := e.TakeNews()
+	if !n.Finished || len(n.Comments) != 1 || !strings.HasSuffix(n.Comments[0].Report, "They said: ok\n") {
+		t.Errorf("news %+v", n)
 	}
 	keys(e, "+")
 	if e.Msg != "this review is finished" {
@@ -400,7 +397,7 @@ func TestReviewFinishEarly(t *testing.T) {
 func TestReviewSaveAndLoad(t *testing.T) {
 	e, _ := changed(t)
 	keys(e, "- n o p e enter") // a verdict and a comment, delivered
-	e.SessionComments("s")
+	sessionComments(e, "s")
 	e.comment("and this?") // not delivered yet
 	file := filepath.Join(t.TempDir(), "r.json")
 	keys(e, ": r s space")
@@ -422,7 +419,7 @@ func TestReviewSaveAndLoad(t *testing.T) {
 	if tr == nil || !tr.review || tr.Steps[0].Verdict != Rejected || len(tr.Steps[1].Thread) != 1 {
 		t.Fatalf("loaded %+v, msg %q", tr, e.Msg)
 	}
-	ds := e.SessionComments("s")
+	ds := sessionComments(e, "s")
 	if len(ds) != 1 || ds[0].Text != "and this?" {
 		t.Errorf("after loading, delivered %+v", ds)
 	}
@@ -511,11 +508,11 @@ func TestReviewNotesLandOnTheirHunk(t *testing.T) {
 func TestLoadedFinishedReviewIsNotReportedAgain(t *testing.T) {
 	e, _ := changed(t)
 	keys(e, ": r f enter")
-	e.SessionComments("s")
+	sessionComments(e, "s")
 	file := filepath.Join(t.TempDir(), "r.json")
 	e.saveReview(file)
 	e.loadReview(file)
-	if ds := e.SessionComments("s"); len(ds) != 0 || !e.trail.finished {
+	if ds := sessionComments(e, "s"); len(ds) != 0 || !e.trail.finished {
 		t.Errorf("finished %v, delivered %+v", e.trail.finished, ds)
 	}
 }

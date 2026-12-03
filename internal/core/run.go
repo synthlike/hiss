@@ -45,8 +45,6 @@ type run struct {
 	envName string       // the env it last ran in; "" with none
 	output  *syntax.Lang // what its output is, for highlighting; nil to guess
 
-	proposal *Proposal // the run proposal it's running, if it is one
-
 	into    *anchor // output = below: where in intoBuf the output goes, until it finishes
 	intoBuf *Buffer
 
@@ -69,8 +67,6 @@ type runState struct {
 
 	history []pastRun // finished runs, the newest last
 	at      int       // the one *out* shows; len(history) while one is going
-
-	proposal *Proposal // the accepted proposal the next run starts for
 
 	env    string // the env :env picked; "" for the first
 	envs   []env  // as the rules file last said
@@ -185,7 +181,6 @@ func (e *Editor) startRun(r *run) {
 		e.Msg = err.Error()
 		return
 	}
-	r.proposal = e.runs.proposal
 	r.envName = ""
 	if en != nil {
 		r.envName = en.name
@@ -196,9 +191,6 @@ func (e *Editor) startRun(r *run) {
 			}
 		}
 	}
-	if p := r.proposal; p != nil {
-		p.runGoing = true
-	}
 	if en == nil || !en.confirm {
 		e.launch(r, en)
 		return
@@ -208,9 +200,6 @@ func (e *Editor) startRun(r *run) {
 	}, Else: func(e *Editor, _ string) {
 		e.dropInto(r)
 		e.dropThen(r)
-		if p := r.proposal; p != nil {
-			p.runGoing, p.Ran = false, "not run: the user didn't confirm running it on "+en.name
-		}
 	}}
 }
 
@@ -272,7 +261,7 @@ func (e *Editor) launch(r *run, en *env) {
 // output, and shows its end if it's on screen.
 func (e *Editor) setOut(s string, header int) {
 	out := e.runs.out
-	out.Replace(0, out.Text.Len(), []byte(s), text.Origin{})
+	out.Replace(0, out.Text.Len(), []byte(s))
 	out.undo, out.redo = nil, nil
 	e.runs.header = header
 	if e.Buf == out {
@@ -302,7 +291,7 @@ func (w outWriter) Write(p []byte) (int, error) {
 func (e *Editor) appendOut(s string) {
 	out := e.runs.out
 	follow := e.Buf == out && e.line() == out.Text.LineCount()-1
-	out.Replace(out.Text.Len(), out.Text.Len(), []byte(s), text.Origin{})
+	out.Replace(out.Text.Len(), out.Text.Len(), []byte(s))
 	if follow {
 		e.setHead(out.Text.LineStart(out.Text.LineCount() - 1))
 		e.scroll()
@@ -330,13 +319,7 @@ func (e *Editor) finishRun(r *run, err error, cancelled bool) {
 		e.appendOut("\n")
 	}
 	output := string(out.Text.Slice(min(e.runs.header, out.Text.Len()), out.Text.Len()))
-	switch p := r.proposal; {
-	case p != nil: // its agent hears through the review instead
-		p.runGoing, p.Ran = false, fmt.Sprintf("ran %s: %s (%s)", e.label(r), status, took)
-		if r.share {
-			p.RanTail = tailOf(output)
-		}
-	case r.share:
+	if r.share {
 		e.report(r, status, took, output)
 	}
 	e.appendOut(fmt.Sprintf("[%s, %s]\n", status, took))
@@ -391,7 +374,7 @@ func (e *Editor) writeBelow(r *run, output, status string) {
 	}
 	dirty := b.Dirty()
 	e.checkpointBuf(b)
-	e.moveCursor(b, b.Replace(start, end, []byte(output), text.Origin{}))
+	e.moveCursor(b, b.Replace(start, end, []byte(output)))
 	if !dirty {
 		if err := b.Save(); err != nil {
 			e.Msg = failed("saving "+b.Name, err)
@@ -522,7 +505,7 @@ func (e *Editor) OutTail(n int) []string {
 // outBuffer returns *out*, creating it or putting it back in the buffer list.
 func (e *Editor) outBuffer() *Buffer {
 	if e.runs.out == nil {
-		e.runs.out = &Buffer{Name: outName, Text: text.New(nil, text.Origin{}), output: true}
+		e.runs.out = &Buffer{Name: outName, Text: text.New(nil), output: true}
 	}
 	for _, b := range e.Bufs {
 		if b == e.runs.out {
@@ -533,33 +516,25 @@ func (e *Editor) outBuffer() *Buffer {
 	return e.runs.out
 }
 
-// diskWarning says what the run doesn't see: pending hunks and unsaved
-// changes in files under dir, since commands read the files on disk.
+// diskWarning says what the run doesn't see: unsaved changes in files under
+// dir, since commands read the files on disk.
 func (e *Editor) diskWarning(dir string, below bool) string {
 	if dir == "" {
 		return ""
 	}
-	hunks, unsaved := 0, 0
+	unsaved := 0
 	for _, b := range e.Bufs {
 		if b.Path == "" || filepath.Dir(b.Path) != dir && !(below && strings.HasPrefix(b.Path, dir+string(filepath.Separator))) {
 			continue
 		}
-		hunks += len(b.pending)
 		if b.Dirty() {
 			unsaved++
 		}
 	}
-	var not []string
-	if hunks > 0 {
-		not = append(not, plural(hunks, "pending hunk"))
-	}
-	if unsaved > 0 {
-		not = append(not, plural(unsaved, "unsaved file"))
-	}
-	if len(not) == 0 {
+	if unsaved == 0 {
 		return ""
 	}
-	return "ran on disk, without " + strings.Join(not, " and ")
+	return "ran on disk, without " + plural(unsaved, "unsaved file")
 }
 
 func plural(n int, s string) string {

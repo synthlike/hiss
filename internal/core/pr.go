@@ -90,9 +90,6 @@ func (e *Editor) prReady() error {
 			return fmt.Errorf("unsaved changes in %s", b.Name)
 		}
 	}
-	if n := e.PendingCount(); n > 0 {
-		return errors.New(plural(n, "pending hunk") + " (review them first)")
-	}
 	s, err := git(e.Root, "status", "--porcelain", "--untracked-files=no")
 	switch {
 	case err != nil:
