@@ -33,8 +33,7 @@ while it is; a call fails with "hiss is not open" when it isn't.
   with a new edit) and when the review ends. Answer comments with reply (step),
   then wait again until the review is over.
 - In a review of a GitHub PR (the user ran :pr), a rejected hunk is only
-  flagged, not reverted. When the user asks for review comments, draft them
-  with draft_pr_comment; they wait for the user's accept.
+  flagged, not reverted.
 - To walk the user through code (a flow, call sites, affected places), use
   show_trail rather than listing file:line in chat. A step can point at a line
   or a range of lines. Keep notes to one line and don't number them. Comments
@@ -44,14 +43,10 @@ while it is; a call fails with "hiss is not open" when it isn't.
 - Use get_selection to see what the user is pointing at.
 - The user runs SQL, HTTP requests (curl) and tests with Enter in hiss, with
   their own credentials, as the project's .hissrun says. To hand them a query
-  or request, write it as a file; put ones worth keeping in .hiss/runs/. Runs
-  the rules share reach you through await_review. Don't hand them tests: run
-  those yourself. Its [env] sections name environments; when you run tests,
+  or request, write it as a file; put ones worth keeping in .hiss/runs/. Don't hand
+  them tests: run those yourself. Its [env] sections name environments; when you run tests,
   source the script of the one [go] or [forge] pins
-  (set -a; . <source>; set +a) first.
-- When you need the user to decide or confirm something, ask with the ask
-  tool rather than in chat or with AskUserQuestion: it pops up in the editor
-  and waits for the answer. Offer short options when the answers are predictable.`
+  (set -a; . <source>; set +a) first.`
 
 // Forward sends a tool call to the editor and returns its JSON result.
 type Forward func(ctx context.Context, agent, tool string, args any) (json.RawMessage, error)
@@ -111,9 +106,6 @@ var all = []tool{
 	awaitReview,
 	awaitPoll,
 	replyTool,
-	askTool,
-	askPoll,
-	draftPRCommentTool,
 	route,
 	define(&mcp.Tool{
 		Name:        "get_selection",

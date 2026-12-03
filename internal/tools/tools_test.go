@@ -151,7 +151,7 @@ func TestToolsAreFew(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := []string{"ask", "await_review", "draft_pr_comment", "get_selection", "reply", "show_review", "show_trail"}
+	want := []string{"await_review", "get_selection", "reply", "show_review", "show_trail"}
 	if !slices.Equal(names, want) {
 		t.Errorf("tools %q, want %q", names, want)
 	}

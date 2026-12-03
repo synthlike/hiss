@@ -72,8 +72,7 @@ type Editor struct {
 	// Unfocused is set while the terminal reports that hiss isn't focused.
 	Unfocused bool
 	Quit      bool
-	Picker    *Picker   // open fuzzy picker, if any
-	Asking    *Question // open question popup, if any
+	Picker    *Picker // open fuzzy picker, if any
 	// Post runs work on the editor goroutine; background goroutines such as
 	// language servers use it to hand results back.
 	Post func(func(*Editor))
@@ -97,8 +96,6 @@ type Editor struct {
 	prBusy    bool             // :pr is fetching one
 	search    searchState
 	jumps     jumpList
-	questions []*Question // agents' questions, oldest first, until their agents collect the answers
-	nextQ     int
 	servers   map[string]langServer // by name; nil if it failed to start
 	installed map[string]bool       // language servers looked up on PATH, by name
 	related   relatedState
@@ -107,7 +104,6 @@ type Editor struct {
 }
 
 func New(b *Buffer) *Editor {
-	b.shown = true
 	return &Editor{Bufs: []*Buffer{b}, Buf: b, goal: -1,
 		sessions: map[string]*Session{}, now: time.Now, started: time.Now(), histAt: -1}
 }
@@ -121,13 +117,8 @@ func (e *Editor) Resize(width, height int) {
 // HandleKey applies one key, named like "j", "C-s", "A-x", "esc", "enter", "left".
 func (e *Editor) HandleKey(k string) {
 	e.Msg = ""
-	defer func() {
-		e.scroll()
-		e.openQuestion() // a question that arrived while the user was busy
-	}()
+	defer e.scroll()
 	switch {
-	case e.Asking != nil:
-		e.askKey(k)
 	case e.Picker != nil:
 		e.pickerKey(k)
 	case e.Menu != nil:
@@ -543,7 +534,6 @@ func (e *Editor) restore(stack *[]snapshot) {
 
 // SwitchTo shows b, saving the current buffer's view.
 func (e *Editor) SwitchTo(b *Buffer) {
-	b.shown = true
 	e.use(b)
 	if b == e.Buf {
 		return
@@ -613,3 +603,9 @@ func (e *Editor) moveCursor(b *Buffer, ed text.Edit) {
 // the buffer has no unsaved changes, as when an agent edits it with its own
 // tools. Other buffers are reread when they are shown.
 func (e *Editor) RefreshVisible() { e.refresh(e.Buf) }
+
+// idle reports whether the user is between commands: in normal mode with no
+// picker or menu open, so something an agent sends can take the screen.
+func (e *Editor) idle() bool {
+	return e.Mode == Normal && e.Picker == nil && e.Menu == nil
+}

@@ -17,21 +17,17 @@ type AwaitReviewIn struct {
 // NewsOut is what the user did with what the agent shared.
 type NewsOut struct {
 	Comments []CommentInfo `json:"new_comments,omitempty" jsonschema:"comments the user made since you last checked, and how a review ended"`
-	Run      *RunInfo      `json:"run,omitempty" jsonschema:"a run the user did and shared with you"`
 	Showing  string        `json:"showing,omitempty" jsonschema:"trail or review: what you shared that is still in front of the user"`
 	Finished bool          `json:"finished,omitempty" jsonschema:"the review is over"`
 	TimedOut bool          `json:"timed_out,omitempty"`
 }
 
-func (o NewsOut) news() bool { return len(o.Comments) > 0 || o.Run != nil }
+func (o NewsOut) news() bool { return len(o.Comments) > 0 }
 
 func (o NewsOut) Text() string {
 	var sb strings.Builder
 	if len(o.Comments) > 0 {
 		sb.WriteString(CommentsText(o.Comments))
-	}
-	if o.Run != nil {
-		sb.WriteString(RunText(o.Run))
 	}
 	switch {
 	case o.news():
@@ -55,8 +51,8 @@ var awaitReview = tool{
 	register: func(s *mcp.Server, fwd Forward) {
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "await_review",
-			Description: "Wait for the user's response to the review or trail you sent: their comments, the " +
-				"review's end, or a run they shared. Returns as soon as there is news, when nothing you shared " +
+			Description: "Wait for the user's response to the review or trail you sent: their comments or the " +
+				"review's end. Returns as soon as there is news, when nothing you shared " +
 				"is on screen any more, or at the timeout.",
 		}, func(ctx context.Context, req *mcp.CallToolRequest, in AwaitReviewIn) (*mcp.CallToolResult, NewsOut, error) {
 			timeout := time.Duration(min(max(in.TimeoutSeconds, 0), 600)) * time.Second
@@ -95,6 +91,6 @@ var awaitPoll = tool{
 	exec: func(ed *core.Editor, _ string, _ json.RawMessage) (any, error) {
 		ed.MarkAwaiting()
 		n := ed.TakeNews()
-		return NewsOut{Comments: commentInfos(n.Comments), Run: runInfo(n.Run), Showing: n.Showing, Finished: n.Finished}, nil
+		return NewsOut{Comments: commentInfos(n.Comments), Showing: n.Showing, Finished: n.Finished}, nil
 	},
 }

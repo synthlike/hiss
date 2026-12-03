@@ -1,16 +1,9 @@
 package core
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 )
-
-// maxIdle is how many idle buffers stay open: ones trails and reviews opened
-// that the user hasn't looked at and that hold nothing to show or save. Beyond it
-// the least recently used are closed, so the language server and the
-// per-event scans don't grow with every file an agent reads.
-const maxIdle = 10
 
 // use marks b as the most recently used buffer.
 func (e *Editor) use(b *Buffer) {
@@ -73,23 +66,5 @@ func (e *Editor) close(b *Buffer) {
 	}
 	if e.related.buf == b || e.related.want.buf == b {
 		e.related = relatedState{}
-	}
-}
-
-// CloseIdle closes the least recently used idle buffers beyond maxIdle. The
-// UI calls it between events, when no tool is midway through opening files.
-func (e *Editor) CloseIdle() {
-	var idle []*Buffer
-	for _, b := range e.Bufs {
-		if !b.shown && !b.output && b != e.Buf && e.holds(b) == "" {
-			idle = append(idle, b)
-		}
-	}
-	if len(idle) <= maxIdle {
-		return
-	}
-	slices.SortFunc(idle, func(a, b *Buffer) int { return cmp.Compare(a.used, b.used) })
-	for _, b := range idle[:len(idle)-maxIdle] {
-		e.close(b)
 	}
 }

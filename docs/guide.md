@@ -41,8 +41,7 @@ starting its Claude.
   hunk, so others are refused right away. Drafts show in purple under their
   line and are kept in `.hiss/pr/<n>.json` as you write them; `:pr <n>` picks
   them up again, and warns if the PR has moved on since. `:gcd` drops the drafts
-  on a line. Asked for comments, Claude drafts them too, but they publish in your
-  name, so each waits until `:gca` accepts it. Comments go on the new side only
+  on a line. Comments go on the new side only
   for now, and a draft can't be edited: drop it and write it again.
 - **Send the review.** `:prs [approve|changes] [text]` (`:pr-submit`) sends
   your accepted drafts as one review of the commit you reviewed, with `text` as
@@ -60,9 +59,7 @@ starting its Claude.
   changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` brings your
   version back).
 - **Close what you're done with.** `:bc` (`:buffer-close`) closes the file on
-  screen unless it has unsaved changes or trail steps. Files
-  Claude opened that you never looked at close on their own once more than ten
-  pile up.
+  screen unless it has unsaved changes or trail steps.
 - **Point at code.** Select something in hiss, then ask Claude about "this"
   ("what does this do?"): it can read your selection.
 
@@ -73,7 +70,7 @@ starting its Claude.
 | `space f` `b` `t` | pick a file, buffer or step |
 | `:rf [word]` | finish the review |
 | `:pr <n>` / `:prd` | review GitHub PR n / go back |
-| `:gc <text>` / `:gca` / `:gcd` | draft a GitHub comment / accept Claude's / drop the line's |
+| `:gc <text>` / `:gcd` | draft a GitHub comment / drop the line's |
 | `:prs [approve\|changes] [text]` | send the drafts as one review |
 
 ## Editing
@@ -115,12 +112,9 @@ starting its Claude.
   | Solidity | `forge lsp` (checks with solar) |
   | Rust | rust-analyzer |
   | TypeScript, JavaScript | `tsc --lsp` (TypeScript 7), typescript-language-server |
-  | Python | basedpyright, pyright, pylsp |
+  | Python | pylsp |
   | C, C++ | clangd |
   | Zig | zls |
-  | Lua | lua-language-server |
-  | Shell (`.sh`, `.bash`) | bash-language-server |
-  | Terraform | terraform-ls |
 
   Without one, `gd` says what to install. Servers start in the project root.
 - With a language server,
@@ -158,10 +152,6 @@ the text, so the cursor stays put. `esc` hides the panel and `C-c` cancels.
   `:rerun` (`:rr`) runs the one shown again from anywhere.
 - **Saved runs.** Queries and requests worth keeping go in `.hiss/runs/`;
   `space r` lists the ones a rule matches.
-- **Claude sees the result.** With `share = true`, Claude gets the command, its
-  exit status and the last 20 lines of output the next time it waits on hiss
-  with `await_review`. Test runs share unless `[go]` or `[forge]` says
-  `share = false`; rules don't unless asked.
 
 ### .hissrun
 
@@ -187,7 +177,7 @@ cmd   = sh
 start; `:env <name>` switches (`:env` alone picks), and the status line shows
 the name in teal. `confirm = true` asks before each run there and shows the
 name in red. A rule's `env = <name>` always runs in that one. `[go]` and
-`[forge]` set the built-in test runners' `env` and `share`; a rule matching
+`[forge]` set the built-in test runners' `env`; a rule matching
 `*.go` or `*.t.sol` replaces the runner instead.
 
 For a complete setup with secrets from 1Password, request IDs, idempotency
@@ -206,41 +196,6 @@ confirm = true
 [go]
 env = dev
 ```
-
-`line = <regexp>` makes a rule run only on a line that matches, with that
-line as its input; the first rule that matches the file and the line wins.
-`output = below` puts the output in the file, in place of the lines under the
-input up to the next blank line, instead of the panel; a failed run leaves
-the file as it was. Together they turn a file into a small console. A
-[whiff](https://github.com/synthlike/whiff) inbox, `.hiss/runs/inbox.whiff`:
-
-```
-whiff call me/inbox
-```
-
-```ini
-# Enter on the whiff line (re)loads the inbox under it
-[whiff]
-match  = *.whiff
-line   = ^whiff
-cmd    = sh
-output = below
-
-# Enter on an item sends its action, then reloads the list; for Answer, edit
-# the "" at the end first
-[whiff-act]
-match = *.whiff
-line  = \t\[:.*\]$
-cmd   = whiff act
-then  = ^whiff
-```
-
-`then = <regexp>` follows a run that succeeds with Enter on the nearest line
-above its input that matches: here the `whiff call` line, so the list shows
-what's left. A failed run, or one you've switched away from, isn't followed.
-
-`whiff call review/pending` in another file does the same for the writes
-waiting for your review.
 
 To run Foundry tests with the project's own compiler:
 

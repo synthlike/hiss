@@ -330,11 +330,9 @@ func (e *Editor) ReplyStep(agent string, n int, text string) error {
 }
 
 // News is what await_review hands an agent: the user's new comments on what
-// it shared and how a review ended, a run the user shared, and what of its
-// own is on screen.
+// it shared and how a review ended, and what of its own is on screen.
 type News struct {
 	Comments []Delivery
-	Run      *RunReport
 	Showing  string // "trail" or "review"; "" when nothing the agent shared is shown
 	Finished bool   // the review is over
 }
@@ -347,7 +345,7 @@ func (e *Editor) TakeNews() News {
 	if s := e.Caller(); s != nil {
 		id = s.ID
 	}
-	n := News{Run: e.TakeRun(id)}
+	var n News
 	t := e.trail
 	if t == nil || t.Session != "" && id != "" && t.Session != id {
 		return n

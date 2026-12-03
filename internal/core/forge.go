@@ -84,5 +84,5 @@ func (e *Editor) runForgeTest(c *runConfig) {
 		title = contract + "." + test
 	}
 	e.startRun(&run{title: title, what: title, dir: root, warnDir: root, warnAll: true,
-		share: c.forgeShare, pin: c.forgeEnv, argv: append(argv, "-vvv"), output: syntax.ForgeTest})
+		pin: c.forgeEnv, argv: append(argv, "-vvv"), output: syntax.ForgeTest})
 }

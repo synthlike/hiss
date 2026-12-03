@@ -45,7 +45,7 @@ func (e *Editor) submitPR(arg string) {
 		e.Msg = "pr-submit: no PR checked out here"
 		return
 	}
-	ready := slices.DeleteFunc(slices.Clone(p.Drafts), func(c ghComment) bool { return c.Pending })
+	ready := p.Drafts
 	switch {
 	case e.prBusy:
 		e.Msg = "pr-submit: still busy with GitHub; try again in a moment"
@@ -55,9 +55,6 @@ func (e *Editor) submitPR(arg string) {
 		return
 	case ev.api == "COMMENT" && body == "" && len(ready) == 0:
 		e.Msg = "pr-submit: nothing to send: draft comments with :gc, or :prs <text>"
-		if len(p.Drafts) > 0 {
-			e.Msg = "pr-submit: nothing to send: the drafts are pending (:gca on one accepts it)"
-		}
 		return
 	}
 	r := &ghReview{CommitID: p.Head, Event: ev.api, Body: body, Comments: ready}
@@ -93,9 +90,6 @@ func (e *Editor) confirmSubmit(p *pullRequest, ev reviewEvent, r *ghReview, head
 	what := ev.name + ", " + plural(len(r.Comments), "comment")
 	if r.Body != "" {
 		what += ", with a note"
-	}
-	if n := len(p.Drafts) - len(r.Comments); n > 0 {
-		what += " (not " + plural(n, "pending draft") + ")"
 	}
 	e.Msg = "" // the check is done; the menu asks
 	title := fmt.Sprintf("send the review to #%d: %s?", p.N, what)
@@ -141,12 +135,7 @@ func postReview(root, prURL string, n int, r *ghReview) (string, error) {
 		return "", err
 	}
 	host, name, _ := strings.Cut(repo, "/")
-	sent := *r
-	sent.Comments = slices.Clone(r.Comments)
-	for i := range sent.Comments {
-		sent.Comments[i].Author, sent.Comments[i].Pending = "", false // hiss's own; empty, they're left out
-	}
-	data, err := json.Marshal(sent)
+	data, err := json.Marshal(r)
 	if err != nil {
 		return "", err
 	}

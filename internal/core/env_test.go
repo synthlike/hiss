@@ -19,12 +19,10 @@ source  = env/staging.sh
 confirm = true
 
 [go]
-env   = dev
-share = false
+env = dev
 
 [forge]
-env   = staging
-share = false
+env = staging
 
 [sql]
 match = *.sql
@@ -37,17 +35,11 @@ env   = staging
 	if len(c.envs) != 2 || c.envs[0] != (env{"dev", "env/dev.sh", false}) || c.envs[1] != (env{"staging", "env/staging.sh", true}) {
 		t.Errorf("envs %+v", c.envs)
 	}
-	if c.goEnv != "dev" || c.goShare {
-		t.Errorf("go: env %q share %v", c.goEnv, c.goShare)
-	}
-	if c.forgeEnv != "staging" || c.forgeShare {
-		t.Errorf("forge: env %q share %v", c.forgeEnv, c.forgeShare)
+	if c.goEnv != "dev" || c.forgeEnv != "staging" {
+		t.Errorf("go env %q, forge env %q", c.goEnv, c.forgeEnv)
 	}
 	if len(c.rules) != 1 || c.rules[0].env != "staging" {
 		t.Errorf("rules %+v", c.rules)
-	}
-	if c, _ := parseRules(""); !c.goShare || !c.forgeShare {
-		t.Error("tests don't share by default")
 	}
 }
 
@@ -57,9 +49,9 @@ func TestParseEnvErrors(t *testing.T) {
 		"[env]\nname = a\n[env]\nname = a\n":        ".hissrun:3: a second [env] named a",
 		"[env]\nname = a\nmatch = *.sql\n":          ".hissrun:3: unknown key \"match\" in [env] (name, source, confirm)",
 		"[env]\nname = a\nconfirm = yes\n":          ".hissrun:3: confirm is true or false, not \"yes\"",
-		"[go]\nmatch = *.go\n":                      ".hissrun:2: unknown key \"match\" in [go] (env, share)",
+		"[go]\nmatch = *.go\n":                      ".hissrun:2: unknown key \"match\" in [go] (env)",
 		"[go]\nenv = prod\n[env]\nname = dev\n":     ".hissrun:2: no [env] is named prod",
-		"[forge]\nmatch = *.sol\n":                  ".hissrun:2: unknown key \"match\" in [forge] (env, share)",
+		"[forge]\nmatch = *.sol\n":                  ".hissrun:2: unknown key \"match\" in [forge] (env)",
 		"[a]\nmatch = *.sql\ncmd = x\nenv = prod\n": ".hissrun:4: no [env] is named prod",
 	}
 	for src, want := range cases {
@@ -217,17 +209,6 @@ func TestEnvNameFollowsRulesFile(t *testing.T) {
 	}
 }
 
-func TestRunReportsEnv(t *testing.T) {
-	e, ch := envEditor(t, "a.txt")
-	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte(envRules+"share = true\n"), 0o600) // on [pinned]
-	os.WriteFile(filepath.Join(e.Root, "a.pin"), []byte("x\n"), 0o600)
-	e.openFile(filepath.Join(e.Root, "a.pin"))
-	runOutput(t, e, ch, "enter")
-	if r := e.TakeRun("s1"); r == nil || r.Title != "pinned" || r.Env != "dev" {
-		t.Errorf("report %+v", r)
-	}
-}
-
 func TestGoTestInEnv(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go command")
@@ -246,7 +227,7 @@ func TestEnv(t *testing.T) {
 `), 0o600)
 	os.MkdirAll(filepath.Join(e.Root, "env"), 0o755)
 	os.WriteFile(filepath.Join(e.Root, "env/test.sh"), []byte("DB=test.db\n"), 0o600)
-	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte("[env]\nname = dev\n[env]\nname = test\nsource = env/test.sh\n[go]\nenv = test\nshare = false\n"), 0o600)
+	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte("[env]\nname = dev\n[env]\nname = test\nsource = env/test.sh\n[go]\nenv = test\n"), 0o600)
 	e.openFile(filepath.Join(e.Root, "env_test.go"))
 	gotoText(t, e, "t.Logf")
 	keys(e, "enter")
@@ -256,9 +237,6 @@ func TestEnv(t *testing.T) {
 	pump(t, e, ch, finished(e))
 	if out := e.runs.out.Text.String(); !strings.Contains(out, "db=test.db env=test") {
 		t.Errorf("output:\n%s", out)
-	}
-	if r := e.TakeRun("s1"); r != nil {
-		t.Errorf("shared with share = false: %+v", r)
 	}
 }
 

@@ -59,7 +59,7 @@ func (e *Editor) unmoved() func(*Editor) bool {
 	b, sel, mode := e.Buf, e.Sel, e.Mode
 	return func(e *Editor) bool {
 		return e.Buf == b && e.Sel == sel && e.Mode == mode &&
-			e.Picker == nil && e.Menu == nil && e.Asking == nil
+			e.Picker == nil && e.Menu == nil
 	}
 }
 

@@ -38,8 +38,7 @@ type Buffer struct {
 	sel        Selection
 	top        int
 	undo, redo []snapshot
-	shown      bool // the user has had it on screen; agents' other buffers may be closed when idle
-	used       int  // Editor.useSeq when last opened, shown or used by an agent
+	used       int // Editor.useSeq when last opened, shown or used by an agent
 }
 
 type logged struct {

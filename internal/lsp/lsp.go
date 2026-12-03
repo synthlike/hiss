@@ -54,13 +54,10 @@ var languages = []language{
 		".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascriptreact"},
 		[][]string{{"tsc", "--lsp", "--stdio"}, {"typescript-language-server", "--stdio"}}},
 	{map[string]string{".py": "python", ".pyi": "python"},
-		[][]string{{"basedpyright-langserver", "--stdio"}, {"pyright-langserver", "--stdio"}, {"pylsp"}}},
+		[][]string{{"pylsp"}}},
 	{map[string]string{".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".hh": "cpp", ".hpp": "cpp"},
 		[][]string{{"clangd"}}},
 	{map[string]string{".zig": "zig"}, [][]string{{"zls"}}},
-	{map[string]string{".lua": "lua"}, [][]string{{"lua-language-server"}}},
-	{map[string]string{".sh": "shellscript", ".bash": "shellscript"}, [][]string{{"bash-language-server", "start"}}},
-	{map[string]string{".tf": "terraform", ".tfvars": "terraform-vars"}, [][]string{{"terraform-ls", "serve"}}},
 }
 
 // For returns the servers that can serve a file, by its extension, in the
