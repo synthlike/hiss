@@ -36,8 +36,9 @@ type trailFile struct {
 
 type stepFile struct {
 	Path string `json:"path"` // relative to the project root when inside it
-	Line int    `json:"line"` // 1-based
-	Text string `json:"text"` // the line when saved
+	Line int    `json:"line"`          // 1-based
+	End  int    `json:"end,omitempty"` // 1-based last line of a range
+	Text string `json:"text"`          // the line when saved
 	Note string `json:"note,omitempty"`
 
 	// A review's hunks:
@@ -104,6 +105,9 @@ func (e *Editor) saveWalk(path, kind string) {
 				sf.Thread = append(sf.Thread, threadFile{c.Author, c.Text, c.delivered})
 			}
 		}
+		if s.ranged() {
+			sf.End = s.Last() + 1
+		}
 		f.Steps = append(f.Steps, sf)
 	}
 	data, err := json.MarshalIndent(f, "", "  ")
@@ -159,7 +163,7 @@ func (e *Editor) loadWalk(path, kind string) {
 			missing = append(missing, s.Path)
 			continue
 		}
-		steps = append(steps, StepInput{Path: p, Line: s.Line, Note: s.Note})
+		steps = append(steps, StepInput{Path: p, Line: s.Line, End: s.End, Note: s.Note})
 		saved = append(saved, s)
 	}
 	if len(missing) > 0 && (kind == kindTrail || len(steps) == 0) {

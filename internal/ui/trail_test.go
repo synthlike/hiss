@@ -37,6 +37,18 @@ func TestDrawTrail(t *testing.T) {
 		}
 	}
 
+	if err := ed.ShowTrail("claude", "tour", []core.StepInput{{Path: path, Line: 2, End: 3, Note: "the end"}}); err != nil {
+		t.Fatal(err)
+	}
+	ed.Toast = core.Toast{}
+	g = newGrid(40, 8)
+	Draw(g, ed)
+	for y, want := range []string{"   1 one", "▸    1. the end", "│  2 two", "│  3 three"} {
+		if got := g.row(y); got != want {
+			t.Errorf("range: row %d = %q, want %q", y, got, want)
+		}
+	}
+
 	for k := range strings.FieldsSeq(": t c enter") {
 		ed.HandleKey(k)
 	}
