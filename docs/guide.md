@@ -137,19 +137,12 @@ starting its Claude.
 the text, so the cursor stays put. `esc` hides the panel and `C-c` cancels.
 
 - **Go tests.** In a test, `enter` runs it with `go test -run` on the files as
-  saved; in a table case (a `name:` field or a map key) or a `t.Run("…")`,
-  just that subtest.
-- **Foundry tests.** In a `.t.sol` test (`test…`, `invariant…` or `table…`),
-  `enter` runs it with `forge test --use solar -vvv` from the nearest
-  `foundry.toml`, on the files as saved. Solar's code generation is experimental
-  and its gas figures differ from solc's; a rule matching `*.t.sol` runs
-  something else instead.
+  saved.
 - **Queries, requests, scripts.** `.hissrun` says what to run in other files
   (see below). In Markdown, a fenced block runs with the rule for its language.
 - **Output.** `space o` opens the whole output as `*out*`, where `enter` on a
   `file:line` goes to it and on a `--- FAIL: TestX/case` line runs that test
-  again. `[r` / `]r` step through the last 20 runs (kept until you quit), and
-  `:rerun` (`:rr`) runs the one shown again from anywhere.
+  again. `:rerun` (`:rr`) runs the last command again from anywhere.
 - **Saved runs.** Queries and requests worth keeping go in `.hiss/runs/`;
   `space r` lists the ones a rule matches.
 
@@ -176,9 +169,9 @@ cmd   = sh
 `set -a`, fresh each time) and get its name as `$env`. The first is active at
 start; `:env <name>` switches (`:env` alone picks), and the status line shows
 the name in teal. `confirm = true` asks before each run there and shows the
-name in red. A rule's `env = <name>` always runs in that one. `[go]` and
-`[forge]` set the built-in test runners' `env`; a rule matching
-`*.go` or `*.t.sol` replaces the runner instead.
+name in red. A rule's `env = <name>` always runs in that one. `[go]` sets
+the built-in test runner's `env`; a rule matching `*.go` replaces the runner
+instead.
 
 For a complete setup with secrets from 1Password, request IDs, idempotency
 keys, and database workflows, see [Environments for everyday development](environments.md).

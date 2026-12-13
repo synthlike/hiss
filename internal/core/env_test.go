@@ -21,9 +21,6 @@ confirm = true
 [go]
 env = dev
 
-[forge]
-env = staging
-
 [sql]
 match = *.sql
 cmd   = psql
@@ -35,8 +32,8 @@ env   = staging
 	if len(c.envs) != 2 || c.envs[0] != (env{"dev", "env/dev.sh", false}) || c.envs[1] != (env{"staging", "env/staging.sh", true}) {
 		t.Errorf("envs %+v", c.envs)
 	}
-	if c.goEnv != "dev" || c.forgeEnv != "staging" {
-		t.Errorf("go env %q, forge env %q", c.goEnv, c.forgeEnv)
+	if c.goEnv != "dev" {
+		t.Errorf("go env %q", c.goEnv)
 	}
 	if len(c.rules) != 1 || c.rules[0].env != "staging" {
 		t.Errorf("rules %+v", c.rules)
@@ -51,7 +48,6 @@ func TestParseEnvErrors(t *testing.T) {
 		"[env]\nname = a\nconfirm = yes\n":          ".hissrun:3: confirm is true or false, not \"yes\"",
 		"[go]\nmatch = *.go\n":                      ".hissrun:2: unknown key \"match\" in [go] (env)",
 		"[go]\nenv = prod\n[env]\nname = dev\n":     ".hissrun:2: no [env] is named prod",
-		"[forge]\nmatch = *.sol\n":                  ".hissrun:2: unknown key \"match\" in [forge] (env)",
 		"[a]\nmatch = *.sql\ncmd = x\nenv = prod\n": ".hissrun:4: no [env] is named prod",
 	}
 	for src, want := range cases {

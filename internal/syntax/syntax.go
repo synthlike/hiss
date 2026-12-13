@@ -20,8 +20,6 @@ const (
 	Heading
 	Strong
 	Emphasis
-	Good // passing tests
-	Bad  // failures and errors
 )
 
 // Span is a highlighted byte range [Start, End).
@@ -87,19 +85,16 @@ var byExt = map[string]*Lang{
 	".go": Go,
 	".js": CLike, ".jsx": CLike, ".ts": CLike, ".tsx": CLike, ".mjs": CLike, ".rs": CLike, ".c": CLike,
 	".h": CLike, ".cc": CLike, ".cpp": CLike, ".hpp": CLike, ".java": CLike, ".kt": CLike, ".swift": CLike,
-	".cs": CLike, ".zig": CLike, ".dart": CLike, ".scala": CLike, ".sol": Solidity,
+	".cs": CLike, ".zig": CLike, ".dart": CLike, ".scala": CLike, ".sol": CLike,
 	".py": Hash, ".sh": Hash, ".bash": Hash, ".zsh": Hash, ".fish": Hash, ".ksh": Hash, ".rb": Hash, ".yml": Hash,
 	".yaml": Hash, ".toml": Hash,
 	// Dotfiles: filepath.Ext(".bashrc") is the whole name.
 	".bashrc": Hash, ".zshrc": Hash, ".profile": Hash, ".envrc": Hash, ".env": Hash, ".hissrun": Hash,
 	".json": JSON,
-	".sql":  SQL, ".http": HTTP, ".hurl": Hurl,
+	".sql":  SQL, ".http": HTTP,
 	".tf": HCL, ".tfvars": HCL, ".hcl": HCL,
 	".dockerfile": Docker,
 	".md":         Markdown, ".markdown": Markdown,
-	".lisp": Lisp, ".lsp": Lisp, ".cl": Lisp, ".asd": Lisp, ".el": Lisp, ".emacs": Lisp, ".scm": Lisp, ".ss": Lisp,
-	".sld": Lisp, ".rkt": Lisp, ".clj": Lisp, ".cljs": Lisp, ".cljc": Lisp, ".edn": Lisp, ".fnl": Lisp,
-	".janet": Lisp, ".hy": Lisp, ".puff": Lisp,
 }
 
 // ForPath picks a language by file name or extension, or returns nil.

@@ -8,7 +8,7 @@ import (
 
 // marks renders spans as "kind:text" for readable comparisons.
 func marks(src string, spans []Span) string {
-	names := []string{"plain", "comment", "string", "number", "keyword", "heading", "strong", "emphasis", "good", "bad"}
+	names := []string{"plain", "comment", "string", "number", "keyword", "heading", "strong", "emphasis"}
 	var out []string
 	for _, s := range spans {
 		out = append(out, fmt.Sprintf("%s:%s", names[s.Kind], src[s.Start:s.End]))
@@ -40,20 +40,6 @@ func TestLex(t *testing.T) {
 		{Markdown, "1. see [docs](https://x.y) and `a*b*`", "number:1. | keyword:[docs] | comment:(https://x.y) | string:`a*b*`"},
 		{Markdown, "```go\n# not a heading\n```\n> quote\n---", "string:```go | string:# not a heading | string:``` | comment:> quote | comment:---"},
 		{Markdown, "<!-- a\nb --> after\n2 * 3 * 4", "comment:<!-- a\nb -->"},
-		{Solidity, "contract C { uint256 x = 0xff; bytes32 y; uint7 z; } // c", "keyword:contract | keyword:uint256 | number:0xff | keyword:bytes32 | comment:// c"},
-		{Solidity, `string s = 'it' ; emit Log(unicode"a\"b", 1 ether);` + "\n/// @notice x\n/* y */",
-			`keyword:string | string:'it' | keyword:emit | string:"a\"b" | number:1 | keyword:ether | comment:/// @notice x | comment:/* y */`},
-		{Lisp, "(defn add-one? [x] ; c\n  (let [s \"a\\\"b\" c \\( k :key] (+ x 1/2 -3.5e2 .5)))",
-			`keyword:defn | comment:; c | keyword:let | string:"a\"b" | string:\( | number::key | number:1/2 | number:-3.5e2 | number:.5`},
-		{Lisp, "#| block\n|# (define-syntax my-let #\\space 'if #t \"two\nlines\")",
-			"comment:#| block\n|# | keyword:define-syntax | string:#\\space | keyword:if | keyword:#t | string:\"two\nlines\""},
-		{Hurl, "# login\nPOST https://x.io:8080/v1/{{id}}#frag\nAuthorization: Bearer {{token}}\n```json\n{\"n\": 1} # body\n```\nHTTP/1.1 200\n[Asserts]\njsonpath \"$.n\" == 1 # one\nheader \"Etag\" not exists",
-			"comment:# login | keyword:POST | number:{{id}} | number:{{token}} | string:```json | string:{\"n\": 1} # body | string:``` | " +
-				"keyword:HTTP/1.1 | number:200 | heading:[Asserts] | keyword:jsonpath | string:\"$.n\" | number:1 | comment:# one | keyword:header | string:\"Etag\" | keyword:not | keyword:exists"},
-		// Section lines can end with a comment, as in hurl; anything else
-		// after the bracket isn't a section.
-		{Hurl, "[Captures] # for later\n[Asserts]#c\n[Asserts] x\n[A1]\nid: header \"Location\" regex \"/(\\d+)\"",
-			`heading:[Captures] | comment:# for later | heading:[Asserts] | comment:#c | keyword:header | string:"Location" | keyword:regex | string:"/(\d+)"`},
 	}
 	for _, c := range cases {
 		if got := marks(c.src, c.lang.Lex([]byte(c.src))); got != c.want {
@@ -64,9 +50,9 @@ func TestLex(t *testing.T) {
 
 func TestForPath(t *testing.T) {
 	for path, want := range map[string]*Lang{
-		"/x/main.go": Go, "a.TS": CLike, "run.sh": Hash, "go.mod": nil, "p.json": JSON, "README.md": Markdown, "q.SQL": SQL, "gh.http": HTTP, "api.hurl": Hurl, "Makefile": nil,
+		"/x/main.go": Go, "a.TS": CLike, "run.sh": Hash, "go.mod": nil, "p.json": JSON, "README.md": Markdown, "q.SQL": SQL, "gh.http": HTTP, "Makefile": nil,
 		"main.tf": HCL, "Dockerfile": Docker, "x/Dockerfile.dev": Docker, "app.dockerfile": Docker, "/h/.zshrc": Hash,
-		"Counter.t.sol": Solidity, "init.el": Lisp, "core.CLJ": Lisp, "x.scm": Lisp,
+		"Counter.t.sol": CLike,
 	} {
 		if got := ForPath(path); got != want {
 			t.Errorf("ForPath(%q) = %v", path, got)

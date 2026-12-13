@@ -225,7 +225,6 @@ func jumpMenu(dir int) Menu {
 	}{
 		{"s", "step", (*Editor).stepTrail},
 		{"d", "diagnostic", (*Editor).jumpDiag},
-		{"r", "run", (*Editor).stepRun},
 		{"f", "function", (*Editor).jumpFunc},
 		{"e", "entry", (*Editor).jumpEntry},
 	} {

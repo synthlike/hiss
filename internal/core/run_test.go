@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -118,11 +117,11 @@ func finished(e *Editor) func() bool { return func() bool { return e.runs.going 
 
 // lastOut returns *out*'s last line: a finished run's status.
 func lastOut(e *Editor) string {
-	tail := e.OutTail(1)
-	if len(tail) == 0 {
+	if e.runs.out == nil {
 		return ""
 	}
-	return tail[0]
+	lines := strings.Split(strings.TrimSuffix(e.runs.out.Text.String(), "\n"), "\n")
+	return lines[len(lines)-1]
 }
 
 func gotoText(t *testing.T, e *Editor, s string) {
@@ -257,9 +256,6 @@ func TestOutputPanel(t *testing.T) {
 	keys(e, "j")
 	if p := e.PanelRows(); p != 10 || e.Height != 20 {
 		t.Errorf("panel %d rows, text %d, want 10 and 20", p, e.Height)
-	}
-	if got := e.OutTail(2); !slices.Equal(got, []string{"two", "three"}) {
-		t.Errorf("tail %q", got)
 	}
 	keys(e, ": 4 0 enter") // the cursor stays above the panel
 	if rows := e.line() - e.Top + 1; e.line() != 39 || rows > e.Height {

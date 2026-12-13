@@ -372,7 +372,7 @@ func drawPanel(s Screen, w, y, rows int, ed *core.Editor) {
 	keys := "space o open · esc hide "
 	fill(s, 0, y, w, styleMenu)
 	putString(s, 0, y, title, styleMenu.Bold(true))
-	if kw := utf8.RuneCountInString(keys); len(title)+kw+2 <= w {
+	if kw := utf8.RuneCountInString(keys); utf8.RuneCountInString(title)+kw+2 <= w {
 		putString(s, w-kw, y, keys, styleMenu)
 	}
 	t := ed.OutText()
@@ -381,14 +381,13 @@ func drawPanel(s Screen, w, y, rows int, ed *core.Editor) {
 		n-- // the empty line after the final newline
 	}
 	first := max(n-(rows-1), 0)
-	syn := highlight(ed.OutLang(), t, first, rows-1)
 	for i := first; i < n; i++ {
 		start, end := t.LineStart(i), t.Len()
 		if i+1 < t.LineCount() {
 			end = t.LineStart(i+1) - 1
 		}
 		fill(s, 0, y+1+i-first, w, styleText)
-		drawText(s, 1, y+1+i-first, w, string(t.Slice(start, end)), start, syn)
+		drawText(s, 1, y+1+i-first, w, string(t.Slice(start, end)), start, style(styleText))
 	}
 }
 

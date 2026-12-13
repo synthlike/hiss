@@ -9,8 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-
-	"github.com/synthlike/hiss/internal/syntax"
 )
 
 // The rules file maps files to commands for Enter, ahead of the built-in Go
@@ -27,18 +25,9 @@ import (
 // $dir, $line and $root set; hiss substitutes nothing itself. In Markdown, a
 // fenced block (```sql) runs with the rule for a file of that extension.
 //
-// With line = <regexp>, a rule runs only on a line that matches, and sends
-// that line; the first rule that matches the file and the line wins. With
-// output = below, a run's output also replaces the lines under its input, up
-// to the next blank line, so a command can fill the file with lines another
-// rule then runs on (a whiff inbox, and whiff act on its items). With
-// then = <regexp>, a run that succeeds is followed by Enter on the nearest
-// line above its input that matches, such as the line that loads the list
-// it acted on.
-//
 // [env] sections name environments; runs source the active one's script
-// first, and a rule's env = <name> pins it to one. [go] and [forge] configure
-// the built-in runners.
+// first, and a rule's env = <name> pins it to one. [go] configures the
+// built-in test runner.
 
 // rulesFile is the rules file, relative to the project root.
 const rulesFile = ".hissrun"
@@ -61,10 +50,9 @@ type env struct {
 
 // runConfig is what the rules file says.
 type runConfig struct {
-	rules    []rule
-	envs     []env
-	goEnv    string // the built-in test runners' envs
-	forgeEnv string
+	rules []rule
+	envs  []env
+	goEnv string // the built-in Go test runner's env
 }
 
 func (c *runConfig) env(name string) *env {
@@ -95,7 +83,7 @@ func parseRules(src string) (*runConfig, error) {
 	c := &runConfig{}
 	var r *rule
 	var en *env
-	section := "" // "rule", "env", "go" or "forge"
+	section := "" // "rule", "env" or "go"
 	start := 0    // the line the section starts on
 	type pin struct {
 		env  string
@@ -135,7 +123,7 @@ func parseRules(src string) (*runConfig, error) {
 			switch name {
 			case "env":
 				section, en = "env", &env{}
-			case "go", "forge":
+			case "go":
 				section = name
 			default:
 				section, r = "rule", &rule{name: name}
@@ -180,15 +168,11 @@ func parseRules(src string) (*runConfig, error) {
 			default:
 				return nil, bad("unknown key %q in [env] (name, source, confirm)", key)
 			}
-		case section == "go", section == "forge":
+		case section == "go":
 			if key != "env" {
-				return nil, bad("unknown key %q in [%s] (env)", key, section)
+				return nil, bad("unknown key %q in [go] (env)", key)
 			}
-			if section == "go" {
-				c.goEnv = val
-			} else {
-				c.forgeEnv = val
-			}
+			c.goEnv = val
 			pins = append(pins, pin{val, n})
 		default:
 			switch key {
@@ -256,27 +240,13 @@ func findRule(rules []rule, rel string) *rule {
 	return nil
 }
 
-// output says what r's command prints, as far as its files tell: a table for
-// SQL, forge test's for Solidity; nil to guess from the output.
-func (r *rule) output() *syntax.Lang {
-	for _, g := range r.match {
-		switch {
-		case strings.HasSuffix(g, ".sql"):
-			return syntax.Table
-		case strings.HasSuffix(g, ".sol"):
-			return syntax.ForgeTest
-		}
-	}
-	return nil
-}
-
 // runRule runs r for the cursor with input, from lines from to to, as stdin;
 // a find rule without input searches for its captures instead.
 func (e *Editor) runRule(r *rule, input string, from, to int) {
 	b := e.Buf
-	run := &run{title: r.name, what: e.relName(b), dir: e.Root, pin: r.env,
+	run := &run{title: r.name, dir: e.Root, pin: r.env,
 		env: []string{"file=" + b.Path, "dir=" + filepath.Dir(b.Path),
-			"line=" + strconv.Itoa(e.line()+1), "root=" + e.Root}, output: r.output()}
+			"line=" + strconv.Itoa(e.line()+1), "root=" + e.Root}}
 	var show strings.Builder
 	show.WriteString(r.cmd)
 	if r.find != nil && input == "" {

@@ -79,7 +79,7 @@ name    = staging
 source  = scripts/env-staging.sh
 confirm = true
 
-# Tests: enter in a Go or Foundry test runs it, no rule needed.
+# Tests: enter in a Go test runs it, no rule needed.
 # This just makes them always run against dev.
 [go]
 env = dev

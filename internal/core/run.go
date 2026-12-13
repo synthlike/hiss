@@ -13,18 +13,17 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
-	"github.com/synthlike/hiss/internal/syntax"
 	"github.com/synthlike/hiss/internal/text"
 )
 
 // Enter in normal mode runs the thing under the cursor: what a rule in
-// .hissrun says (see rules.go), or else the Go or Foundry test it's in. The
-// command runs on a worker goroutine, and its output streams into the *out*
-// buffer, where Enter on a file:line goes there. One run at a time; C-c
-// cancels it and :rerun repeats the last. The cursor stays put: the end of
-// *out* shows in a panel below the text until esc, and space o opens *out*
-// itself.
+// .hissrun says (see rules.go), or else the Go test it's in. The command
+// runs on a worker goroutine, and its output streams into the *out* buffer,
+// where Enter on a file:line goes there. One run at a time; C-c cancels it
+// and :rerun repeats the last. The cursor stays put: the end of *out* shows
+// in a panel below the text until esc, and space o opens *out* itself.
 
 // outName names the buffer runs write to.
 const outName = "*out*"
@@ -36,13 +35,10 @@ type run struct {
 	argv    []string // the command
 	env     []string // added to hiss's environment
 	stdin   string
-	show    string       // the command as *out* shows it; set from argv if ""
-	warnDir string       // say if files here have changes that aren't on disk; "" not to
-	warnAll bool         // and in the directories below it
-	what    string       // what the history calls it: the file, or the test
-	pin     string       // the env it always runs in; "" for the active one
-	envName string       // the env it last ran in; "" with none
-	output  *syntax.Lang // what its output is, for highlighting; nil to guess
+	show    string // the command as *out* shows it; set from argv if ""
+	warnDir string // say if files here have changes that aren't on disk; "" not to
+	pin     string // the env it always runs in; "" for the active one
+	envName string // the env it last ran in; "" with none
 }
 
 type runState struct {
@@ -50,12 +46,9 @@ type runState struct {
 	going  *run
 	cancel context.CancelFunc // stops going
 	start  time.Time
+	status string // last finished run's status
 	out    *Buffer
-	header int  // bytes of *out* before the output
 	panel  bool // show the end of *out* below the text
-
-	history []pastRun // finished runs, the newest last
-	at      int       // the one *out* shows; len(history) while one is going
 
 	env    string // the env :env picked; "" for the first
 	envs   []env  // as the rules file last said
@@ -78,10 +71,6 @@ func (e *Editor) runAtCursor() {
 	if e.runByRule(c.rules) {
 		return
 	}
-	if strings.HasSuffix(e.Buf.Path, ".t.sol") {
-		e.runForgeTest(c)
-		return
-	}
 	if !strings.HasSuffix(e.Buf.Path, "_test.go") {
 		e.Msg = "nothing to run here"
 		return
@@ -91,17 +80,24 @@ func (e *Editor) runAtCursor() {
 		e.Msg = "not in a test function"
 		return
 	}
-	if sub := e.subtestAt(name); sub != "" {
-		name += "/" + sub
-	}
 	e.runGoTest(c, filepath.Dir(e.Buf.Path), name)
 }
 
 // runGoTest runs test, named as go test -v prints it ("TestX/case"), in the
 // package in dir.
 func (e *Editor) runGoTest(c *runConfig, dir, test string) {
-	e.startRun(&run{title: test, what: test, dir: dir, warnDir: dir, pin: c.goEnv,
-		argv: []string{"go", "test", "-run", runPattern(test), "-v", "."}, output: syntax.GoTest})
+	e.startRun(&run{title: test, dir: dir, warnDir: dir, pin: c.goEnv,
+		argv: []string{"go", "test", "-run", runPattern(test), "-v", "."}})
+}
+
+// runPattern turns a go test name like "TestX/a b" into a -run regexp that
+// matches only that test (and its subtests).
+func runPattern(test string) string {
+	parts := strings.Split(test, "/")
+	for i, p := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(strings.ReplaceAll(p, " ", "_")) + "$"
+	}
+	return strings.Join(parts, "/")
 }
 
 // enclosingTest returns the name of the top-level test function the cursor
@@ -126,12 +122,11 @@ func (e *Editor) enclosingTest() string {
 }
 
 func (e *Editor) rerun() {
-	r := e.shownRun()
-	if r == nil {
+	if e.runs.last == nil {
 		e.Msg = nothingRun
 		return
 	}
-	e.startRun(r)
+	e.startRun(e.runs.last)
 }
 
 // startRun runs r into *out* in its environment, asking first if that has
@@ -176,6 +171,10 @@ func (e *Editor) startRun(r *run) {
 
 // launch runs r into *out*, showing the panel unless *out* is on screen.
 func (e *Editor) launch(r *run, en *env) {
+	if e.runs.going != nil {
+		e.Msg = e.stillRunning()
+		return
+	}
 	out := e.outBuffer()
 	if r.show == "" {
 		r.show = e.shellLine(r)
@@ -187,24 +186,30 @@ func (e *Editor) launch(r *run, en *env) {
 		header += "# env " + en.name
 		if en.source != "" {
 			// Sourced from the root, where the rules file's paths start.
-			argv = append([]string{"sh", "-c", "cd " + shellQuote(e.Root) +
-				" || exit; set -a; . " + shellQuote(e.sourcePath(en)) + "; set +a; cd " +
-				shellQuote(r.dir) + ` || exit; exec "$@"`, "sh"}, r.argv...)
+			var script strings.Builder
+			if e.Root != "" {
+				script.WriteString("cd " + shellQuote(e.Root) + " || exit; ")
+			}
+			script.WriteString("set -a; . " + shellQuote(e.sourcePath(en)) + "; set +a; ")
+			if r.dir != "" {
+				script.WriteString("cd " + shellQuote(r.dir) + " || exit; ")
+			}
+			script.WriteString(`exec "$@"`)
+			argv = append([]string{"sh", "-c", script.String(), "sh"}, r.argv...)
 			header += ": " + en.source
 		}
 		header += "\n"
 	}
-	if w := e.diskWarning(r.warnDir, r.warnAll); w != "" {
+	if w := e.diskWarning(r.warnDir); w != "" {
 		header += "# " + w + "\n"
 	}
-	e.setOut(header, len(header))
+	e.setOut(header)
 	if e.Buf != out {
 		e.runs.panel = true
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	e.runs.last, e.runs.going, e.runs.cancel, e.runs.start = r, r, cancel, e.now()
-	e.runs.at = len(e.runs.history)
+	e.runs.last, e.runs.going, e.runs.cancel, e.runs.start, e.runs.status = r, r, cancel, e.now(), ""
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = r.dir
 	if environ != nil {
@@ -228,13 +233,11 @@ func (e *Editor) launch(r *run, en *env) {
 	}()
 }
 
-// setOut replaces *out*'s text with s, of which header bytes come before the
-// output, and shows its end if it's on screen.
-func (e *Editor) setOut(s string, header int) {
+// setOut replaces *out*'s text with s and shows its end if it's on screen.
+func (e *Editor) setOut(s string) {
 	out := e.runs.out
 	out.Replace(0, out.Text.Len(), []byte(s))
 	out.undo, out.redo = nil, nil
-	e.runs.header = header
 	if e.Buf == out {
 		e.setHead(out.Text.LineStart(out.Text.LineCount() - 1))
 		e.Top, e.TopSub = 0, 0
@@ -290,10 +293,10 @@ func (e *Editor) finishRun(r *run, err error, cancelled bool) {
 		e.appendOut("\n")
 	}
 	e.appendOut(fmt.Sprintf("[%s, %s]\n", status, took))
-	e.keep(r, status)
+	e.runs.status = status
 	if !e.runs.panel && e.Buf != out { // otherwise the line above is on screen
 		e.Msg = fmt.Sprintf("%s: %s (%s)", e.label(r), status, took)
-		if w := e.diskWarning(r.warnDir, r.warnAll); w != "" {
+		if w := e.diskWarning(r.warnDir); w != "" {
 			e.Msg += "; " + w
 		}
 	}
@@ -369,13 +372,20 @@ func (e *Editor) PanelRows() int {
 	return rows
 }
 
-// OutTail returns *out*'s last n lines.
-func (e *Editor) OutTail(n int) []string {
-	if e.runs.out == nil || n <= 0 {
-		return nil
+// OutInfo describes the run shown in the output panel, or "".
+func (e *Editor) OutInfo() string {
+	switch {
+	case e.runs.going != nil:
+		return "running " + e.label(e.runs.going) + " (C-c)"
+	case e.runs.last != nil:
+		s := e.label(e.runs.last)
+		if e.runs.status != "" {
+			s += " · " + e.runs.status
+		}
+		return s
+	default:
+		return ""
 	}
-	lines := strings.Split(strings.TrimSuffix(e.runs.out.Text.String(), "\n"), "\n")
-	return lines[max(len(lines)-n, 0):]
 }
 
 // outBuffer returns *out*, creating it or putting it back in the buffer list.
@@ -392,15 +402,15 @@ func (e *Editor) outBuffer() *Buffer {
 	return e.runs.out
 }
 
-// diskWarning says what the run doesn't see: unsaved changes in files under
-// dir, since commands read the files on disk.
-func (e *Editor) diskWarning(dir string, below bool) string {
+// diskWarning says what the run doesn't see: unsaved changes in files in dir,
+// since commands read the files on disk.
+func (e *Editor) diskWarning(dir string) string {
 	if dir == "" {
 		return ""
 	}
 	unsaved := 0
 	for _, b := range e.Bufs {
-		if b.Path == "" || filepath.Dir(b.Path) != dir && !(below && strings.HasPrefix(b.Path, dir+string(filepath.Separator))) {
+		if b.Path == "" || filepath.Dir(b.Path) != dir {
 			continue
 		}
 		if b.Dirty() {
@@ -461,7 +471,7 @@ func (e *Editor) openOutputLocation() {
 	s := string(t.Slice(start, e.Buf.Text.LineEnd(line)))
 	col := e.Sel.Head - start
 	var dirs []string
-	if r := e.shownRun(); r != nil {
+	if r := e.runs.last; r != nil {
 		dirs = append(dirs, r.dir)
 	}
 	dirs = append(dirs, e.Root)
@@ -500,12 +510,15 @@ func (e *Editor) openOutputLocation() {
 	e.openAt(f.path, f.line, f.col)
 }
 
+// testLine matches a go test -v result line such as "--- FAIL: TestX/case (0.00s)".
+var testLine = regexp.MustCompile(`^\s*--- (?:FAIL|PASS|SKIP): (\S+)`)
+
 // rerunTestLine runs the test a go test -v line s names, such as
 // "--- FAIL: TestX/case (0.00s)", in the last run's package, and reports
 // whether s was one.
 func (e *Editor) rerunTestLine(s string) bool {
 	m := testLine.FindStringSubmatch(s)
-	r := e.shownRun()
+	r := e.runs.last
 	if m == nil || r == nil || len(r.argv) < 2 || r.argv[0] != "go" || r.argv[1] != "test" {
 		return false
 	}
@@ -549,9 +562,13 @@ func (e *Editor) openAt(path string, line, col int) {
 		return // it couldn't be opened; openFile said why
 	}
 	l := min(max(line-1, 0), max(e.Buf.Lines()-1, 0))
-	off := e.Buf.Text.LineStart(l)
+	start, end := e.Buf.Text.LineStart(l), e.Buf.Text.LineEnd(l)
+	off := start
 	if col > 0 {
-		off = min(off+col-1, e.Buf.Text.LineEnd(l))
+		off = min(start+col-1, end)
+		for off > start && !utf8.RuneStart(e.Buf.Text.Slice(off, off+1)[0]) {
+			off--
+		}
 	}
 	e.setHead(off)
 	e.revealLine(l)

@@ -3,8 +3,6 @@ package core
 import (
 	"path/filepath"
 	"testing"
-
-	"github.com/synthlike/hiss/internal/syntax"
 )
 
 func TestJumpEntry(t *testing.T) {
@@ -106,40 +104,5 @@ func TestMatchBracket(t *testing.T) {
 		if e.Sel.Head != c.want {
 			t.Errorf("mm from %d: at %d, want %d (%s)", c.at, e.Sel.Head, c.want, e.Msg)
 		}
-	}
-}
-
-func TestLang(t *testing.T) {
-	e := newEditor(t, "$ curl x\n# env dev\n\n  {\"a\": 1}\n")
-	if e.Lang() != nil {
-		t.Error("a .txt file has a language")
-	}
-	e.runs.out, e.runs.header = e.Buf, len("$ curl x\n# env dev\n")
-	name := func() string {
-		if l := e.Lang(); l != nil {
-			return l.Name
-		}
-		return ""
-	}
-	if got := name(); got != "json output" {
-		t.Errorf("JSON output is %q", got)
-	}
-	e.Buf.Replace(e.runs.header, e.Buf.Text.Len(), []byte("=== RUN   TestX\n"))
-	if got := name(); got != "go test output" {
-		t.Errorf("go test output is %q", got)
-	}
-	e.Buf.Replace(e.runs.header, e.Buf.Text.Len(), []byte("id  body\n"))
-	if got := name(); got != "" {
-		t.Errorf("a table from no rule is %q", got)
-	}
-	e.runs.last = &run{output: syntax.Table} // a SQL rule's run says so
-	if got := name(); got != "table output" {
-		t.Errorf("a SQL rule's output is %q", got)
-	}
-}
-
-func TestRuleOutput(t *testing.T) {
-	if (&rule{match: []string{"*.sql"}}).output() != syntax.Table || (&rule{match: []string{"*.http"}}).output() != nil {
-		t.Error("only SQL rules print tables")
 	}
 }

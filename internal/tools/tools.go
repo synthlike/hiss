@@ -45,7 +45,7 @@ while it is; a call fails with "hiss is not open" when it isn't.
   their own credentials, as the project's .hissrun says. To hand them a query
   or request, write it as a file; put ones worth keeping in .hiss/runs/. Don't hand
   them tests: run those yourself. Its [env] sections name environments; when you run tests,
-  source the script of the one [go] or [forge] pins
+  source the script of the one [go] pins
   (set -a; . <source>; set +a) first.`
 
 // Forward sends a tool call to the editor and returns its JSON result.
