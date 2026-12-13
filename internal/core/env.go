@@ -13,11 +13,8 @@ import (
 // line.
 func (e *Editor) loadRunConfig() (*runConfig, error) {
 	c, err := loadRules(e.Root)
-	if err != nil {
-		return nil, err
-	}
-	e.runs.envs, e.runs.loaded = c.envs, true
-	return c, nil
+	e.runs.config, e.runs.loaded = c, true
+	return c, err
 }
 
 // runEnv returns the env a run uses: pin, or the active one; nil when the
@@ -61,10 +58,10 @@ func (e *Editor) EnvName() (string, bool) {
 	if !e.runs.loaded {
 		e.loadRunConfig() // a bad rules file shows when something runs
 	}
-	if len(e.runs.envs) == 0 {
+	if e.runs.config == nil || len(e.runs.config.envs) == 0 {
 		return "", false
 	}
-	for _, en := range e.runs.envs {
+	for _, en := range e.runs.config.envs {
 		if en.name == e.runs.env || e.runs.env == "" {
 			return en.name, en.confirm
 		}

@@ -583,10 +583,14 @@ func (e *Editor) moveCursor(b *Buffer, ed text.Edit) {
 // RefreshVisible rereads the visible buffer's file if it changed on disk and
 // the buffer has no unsaved changes, as when an agent edits it with its own
 // tools. Other buffers are reread when they are shown.
-func (e *Editor) RefreshVisible() { e.refresh(e.Buf) }
+func (e *Editor) RefreshVisible() {
+	e.runs.loaded = false
+	e.refresh(e.Buf)
+}
 
 // refreshBuffers rereads every clean open buffer whose file changed on disk.
 func (e *Editor) refreshBuffers() {
+	e.runs.loaded = false
 	for _, b := range e.Bufs {
 		e.refresh(b)
 	}

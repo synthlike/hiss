@@ -50,9 +50,10 @@ type runState struct {
 	out    *Buffer
 	panel  bool // show the end of *out* below the text
 
-	env    string // the env :env picked; "" for the first
-	envs   []env  // as the rules file last said
-	loaded bool   // envs is up to date
+	env     string // the env :env picked; "" for the first
+	config  *runConfig
+	preview runPreview
+	loaded  bool // config is up to date
 }
 
 // testFunc matches the line a test, fuzz test or example starts on.
@@ -572,4 +573,57 @@ func (e *Editor) openAt(path string, line, col int) {
 	}
 	e.setHead(off)
 	e.revealLine(l)
+}
+
+// Cache searches through the buffer across status redraws.
+type runPreview struct {
+	buf           *Buffer
+	version, line int
+	mode          Mode
+	config        *runConfig
+	title, pin    string
+}
+
+// RunPreview names Enter's target and effective environment without preparing
+// stdin, sourcing scripts or changing the selection.
+func (e *Editor) RunPreview() (string, string, bool) {
+	if e.Mode != Normal && e.Mode != Select || e.Buf.Path == "" || e.runs.going != nil {
+		return "", "", false
+	}
+	if !e.runs.loaded {
+		e.loadRunConfig()
+	}
+	c := e.runs.config
+	if c == nil {
+		return "", "", false
+	}
+	p := &e.runs.preview
+	if p.buf != e.Buf || p.version != e.Buf.Version || p.line != e.line() || p.mode != e.Mode || p.config != c {
+		*p = runPreview{buf: e.Buf, version: e.Buf.Version, line: e.line(), mode: e.Mode, config: c}
+		r, lang, _, _ := e.cursorRule(c.rules)
+		switch {
+		case lang != "" && (r == nil || r.find != nil):
+		case r != nil:
+			p.title, p.pin = r.name, r.env
+			if e.Mode != Select && lang == "" && !r.file {
+				if r.find != nil {
+					if _, at := e.findUp(r.find); at < 0 {
+						p.title = ""
+					}
+				} else if strings.TrimSpace(string(e.Buf.Text.Line(p.line))) == "" {
+					p.title = ""
+				}
+			}
+		case strings.HasSuffix(e.Buf.Path, "_test.go"):
+			p.title, p.pin = e.enclosingTest(), c.goEnv
+		}
+	}
+	en, err := e.runEnv(c, p.pin)
+	if err != nil {
+		return "", "", false
+	}
+	if en != nil {
+		return p.title, en.name, en.confirm
+	}
+	return p.title, "", false
 }

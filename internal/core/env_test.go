@@ -241,3 +241,27 @@ func active(e *Editor) string {
 	name, _ := e.EnvName()
 	return name
 }
+
+func TestRunPreview(t *testing.T) {
+	e := projectEditor(t, "select 1;\n\n")
+	rules := "[env]\nname=dev\n[env]\nname=staging\nconfirm=true\n[sql]\nmatch=*.sql\ncmd=psql\nenv=staging\n"
+	if err := os.WriteFile(filepath.Join(e.Root, rulesFile), []byte(rules), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e.Buf.Path = filepath.Join(e.Root, "query.sql")
+	if title, target, ask := e.RunPreview(); title != "sql" || target != "staging" || !ask {
+		t.Fatal(title, target, ask)
+	}
+	if active, _ := e.EnvName(); active != "dev" {
+		t.Fatal(active)
+	}
+	keys(e, "j")
+	if title, _, _ := e.RunPreview(); title != "" {
+		t.Fatal(title)
+	}
+	e = projectEditor(t, "func TestOrders(t *testing.T) {\n}\n")
+	e.Buf.Path = filepath.Join(e.Root, "orders_test.go")
+	if title, _, _ := e.RunPreview(); title != "TestOrders" {
+		t.Fatal(title)
+	}
+}

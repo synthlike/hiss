@@ -12,7 +12,7 @@ import (
 )
 
 // The rules file maps files to commands for Enter, ahead of the built-in Go
-// and Foundry test runners:
+// test runner:
 //
 //	[sql]
 //	match = *.sql
@@ -353,56 +353,54 @@ func isMarkdown(path string) bool {
 	return ext == ".md" || ext == ".markdown"
 }
 
-// runByRule runs the rule for the cursor, if there is one, and reports
-// whether there was.
-func (e *Editor) runByRule(rules []rule) bool {
+// cursorRule resolves direct matches before Markdown fences for both Enter and its preview.
+func (e *Editor) cursorRule(rules []rule) (r *rule, lang string, from, to int) {
 	b := e.Buf
 	if b.Path == "" || len(rules) == 0 {
-		return false
+		return
 	}
 	rel := b.Path
-	if r, ok := e.underRoot(b.Path); ok {
-		rel = r
+	if path, ok := e.underRoot(b.Path); ok {
+		rel = path
 	}
-	if r := findRule(rules, rel); r != nil {
-		switch {
-		case e.Mode == Select:
-			s, from, to := e.selection()
-			e.runRule(r, s, from, to)
-		case r.file:
-			e.runRule(r, b.Text.String(), 0, max(b.Lines()-1, 0))
-		case r.find != nil:
-			e.runRule(r, "", 0, 0)
-		default:
-			s, from, to, ok := e.paragraph()
-			if !ok {
-				e.Msg = "no paragraph under the cursor"
-				return true
-			}
-			e.runRule(r, s, from, to)
+	r = findRule(rules, rel)
+	if r == nil && isMarkdown(b.Path) {
+		if l, start, end, ok := e.fence(); ok && l != "" {
+			return findRule(rules, "block."+l), l, start, end
 		}
-		return true
 	}
-	if !isMarkdown(b.Path) {
-		return false
-	}
-	lang, from, to, ok := e.fence()
-	if !ok {
-		return false
-	}
-	r := findRule(rules, "block."+lang)
-	if r == nil || r.find != nil {
+	return
+}
+
+func (e *Editor) runByRule(rules []rule) bool {
+	r, lang, from, to := e.cursorRule(rules)
+	if lang != "" && (r == nil || r.find != nil) {
 		e.Msg = fmt.Sprintf("no rule for %s blocks in %s", lang, rulesFile)
 		return true
 	}
-	s := ""
-	if to >= from {
-		s = e.lines(from, to)
+	if r == nil {
+		return false
 	}
-	if e.Mode == Select {
-		s, from, to = e.selection()
+	input := ""
+	switch {
+	case e.Mode == Select:
+		input, from, to = e.selection()
+	case lang != "":
+		if to >= from {
+			input = e.lines(from, to)
+		}
+	case r.file:
+		input, to = e.Buf.Text.String(), max(e.Buf.Lines()-1, 0)
+	case r.find != nil:
+	default:
+		var ok bool
+		input, from, to, ok = e.paragraph()
+		if !ok {
+			e.Msg = "no paragraph under the cursor"
+			return true
+		}
 	}
-	e.runRule(r, s, from, max(to, from))
+	e.runRule(r, input, from, max(to, from))
 	return true
 }
 

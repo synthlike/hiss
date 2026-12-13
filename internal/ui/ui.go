@@ -419,12 +419,20 @@ func statusRight(ed *core.Editor) []segment {
 	if errs, warns := ed.Buf.DiagCounts(); errs+warns > 0 {
 		add(diagSummary(errs, warns), fmt.Sprintf("%dE %dW", errs, warns), 3)
 	}
-	if env, confirm := ed.EnvName(); env != "" {
+	env, confirm := ed.EnvName()
+	title, target, ask := ed.RunPreview()
+	if title != "" {
+		env, confirm = target, ask
+	}
+	if env != "" {
 		st := styleEnv
 		if confirm { // staging or prod: runs there ask first
 			st = styleEnvConfirm
 		}
 		segs = append(segs, segment{" " + env + " ", st, "", 2})
+	}
+	if title != "" {
+		add("↵ "+title, "", 1)
 	}
 	if r := ed.RunTitle(); r != "" {
 		add(spinner(ed.Now())+" "+r+" (C-c)", spinner(ed.Now())+" run", 1)
