@@ -16,7 +16,7 @@ their own tools. Aim for 80/20: small, pleasant and useful beats complete.
 - `internal/ui`: tcell drawing and key names.
 - `internal/syntax`: a tiny lexer (comments, strings, numbers, keywords) for light highlighting.
 - `internal/lsp`: a small LSP client: full-text sync, diagnostics, definitions,
-  references, highlights and symbols. No completion, no rename.
+  references and symbols. No completion, no rename.
 
 ## Rules
 

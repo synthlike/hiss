@@ -1,5 +1,5 @@
-// Package rpc connects `hiss mcp` (and later hooks) to a running editor over a
-// unix socket, one JSON request and response per line.
+// Package rpc connects `hiss mcp` to a running editor over a unix socket, one
+// JSON request and response per line.
 package rpc
 
 import (

@@ -1,4 +1,4 @@
-// Package text implements an immutable piece table that records who wrote each byte.
+// Package text implements an immutable piece table with position mapping across edits.
 //
 // A Text is a value: editing returns a new Text and leaves the old one valid, so
 // snapshots are free and can be handed to other goroutines. Only the goroutine

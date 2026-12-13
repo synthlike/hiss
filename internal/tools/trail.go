@@ -84,7 +84,7 @@ type ShowReviewOut struct {
 func (o ShowReviewOut) Text() string {
 	s := fmt.Sprintf("Sent %s for review. The user walks them with ]s; comments and rejections reach you as they "+
 		"happen (a rejection has already restored the old text), and you get a report when the review ends. "+
-		"Wait with await_review and review set, or end your turn and be woken.", plural(o.Hunks, "hunk"))
+		"Wait with await_review for their comments or the review's end.", plural(o.Hunks, "hunk"))
 	if o.Unmatched > 0 {
 		s += fmt.Sprintf(" %s matched no hunk.", plural(o.Unmatched, "note"))
 	}

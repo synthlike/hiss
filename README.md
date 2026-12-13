@@ -10,8 +10,8 @@ look, and you run your tests, queries and requests without leaving the editor.
   of notes right on the code. Step through it and ask questions in place.
 - **Review what matters.** For the changes that deserve a look (auth,
   deletions, migrations, real choices), Claude sends a review. Accept, reject
-  or discuss each hunk inline. You can review a commit or a GitHub PR the same
-  way.
+  or discuss each hunk inline. You can review your own changes or a commit the
+  same way.
 - **Run things.** Press `enter` on a test, a SQL query or an HTTP request and
   the output shows up below the code.
 
@@ -50,8 +50,7 @@ under it.
 
 A review works the same way, but each step is a change: `+` accepts it, `-`
 rejects it (and puts the old code back), and `#` starts a discussion. Type
-`:review` to review your own uncommitted changes or a commit, or `:pr 123` for
-a GitHub PR (that one needs [`gh`](https://cli.github.com)).
+`:review` to review your own uncommitted changes or a commit.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png">
@@ -122,7 +121,7 @@ Go, Rust, TypeScript, Python, C and Zig. No config needed.
 
 ## More
 
-- [The guide](docs/guide.md): every key and command, PR review, run rules.
+- [The guide](docs/guide.md): every key and command, run rules.
 - [Environments](docs/environments.md): dev and staging setups, secrets, safe
   defaults.
 

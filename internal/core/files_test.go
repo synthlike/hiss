@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -88,5 +89,31 @@ func TestUnderRoot(t *testing.T) {
 	}
 	if _, ok := (&Editor{}).underRoot("/p/root/f"); ok {
 		t.Error("no root: path counted as inside it")
+	}
+}
+
+func TestGotoFile(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "sub"), 0o755)
+	os.WriteFile(filepath.Join(root, "sub/b.txt"), []byte("one\ntwo\nthree\n"), 0o600)
+	os.WriteFile(filepath.Join(root, "notes.md"), []byte("see (sub/b.txt:2:3), or nope.txt\n"), 0o600)
+	t.Chdir(root)
+	e := New(Scratch())
+	e.Root = root
+	e.Resize(80, 10)
+	e.openFile("notes.md")
+	e.Sel = Selection{6, 6} // on "sub"
+	keys(e, "g f")
+	if !strings.HasSuffix(e.Buf.Path, filepath.Join("sub", "b.txt")) || e.line() != 1 {
+		t.Fatalf("at %s line %d (%s)", e.Buf.Path, e.line()+1, e.Msg)
+	}
+	if col := e.Sel.Head - e.Buf.Text.LineStart(1); col != 2 {
+		t.Errorf("column %d, want 3rd byte", col+1)
+	}
+	keys(e, "C-o")
+	e.Sel = Selection{30, 30} // on "nope.txt"
+	keys(e, "g f")
+	if e.Msg != "no file nope.txt" {
+		t.Errorf("msg = %q", e.Msg)
 	}
 }

@@ -5,9 +5,8 @@ import (
 	"unicode/utf8"
 )
 
-// On a hunk, the message line says what it is: its id, agent, change set and
-// rationale, and the keys that review it. That and a message wrap to up to
-// infoRows rows, and the text area gives up the rows past the first.
+// Messages wrap to up to infoRows rows, and the text area gives up the rows
+// past the first.
 
 const infoRows = 3
 
@@ -47,5 +46,5 @@ func (e *Editor) infoRows(info string) []string {
 }
 
 // MessageRows returns the rows under the status line: one, or more while
-// the message or the hunk info wraps.
+// the message wraps.
 func (e *Editor) MessageRows() int { return max(len(e.MsgLines()), 1) }

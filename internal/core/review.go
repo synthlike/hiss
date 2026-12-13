@@ -1,9 +1,11 @@
 package core
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -17,10 +19,9 @@ import (
 // the user starts one with :review. A step sits on the new text, drawn as
 // added, with its note and the lines it replaced above. Accepting a hunk
 // leaves it; rejecting one puts the old text back in the working tree,
-// whatever the change was, and tells the agent at once. Comments reach it the same way. The review finishes when every
-// hunk is decided, or with :rf, and the agent gets a report. In a review of a
-// PR the code is the author's, so accepting a hunk marks it viewed and
-// rejecting one flags it, and neither touches the working tree.
+// whatever the change was, and tells the agent at once. Comments reach it the
+// same way. The review finishes when every hunk is decided, or with :rf, and
+// the agent gets a report.
 
 const (
 	maxReviewSteps = 500
@@ -32,7 +33,6 @@ type diffHunk struct {
 	path    string
 	line    int // 1-based: its first added line, or the one above what it removed
 	lines   int // lines from there to its last added line; 0 if it adds none
-	first   string
 	added   int
 	removed []string
 
@@ -106,7 +106,7 @@ func parseDiff(diff string) (hunks []diffHunk, deleted int) {
 				oldLeft--
 			case strings.HasPrefix(b, "+"):
 				if firstAdd == 0 {
-					firstAdd, h.first = at, b[1:]
+					firstAdd = at
 				}
 				changed()
 				lastAdd = at
@@ -153,6 +153,23 @@ func gitDiff(rev string, cmd ...string) []string {
 	args := append([]string{"-c", "core.quotePath=false"}, cmd...)
 	return append(args, "-U0", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv",
 		"--no-prefix", "--relative", rev, "--")
+}
+
+// git runs git in dir without a terminal to prompt on, returning its trimmed
+// stdout.
+func git(dir string, args ...string) (string, error) {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	var out, errBuf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errBuf
+	if err := cmd.Run(); err != nil {
+		if msg := strings.TrimSpace(errBuf.String()); msg != "" {
+			return "", errors.New(msg)
+		}
+		return "", err
+	}
+	return strings.TrimRight(out.String(), "\r\n"), nil
 }
 
 // revDiff returns the diff of rev: a range, or one commit against its first
@@ -264,8 +281,7 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, left string, unmatched i
 	if t, err = e.newTrail(r.Agent, title, steps); err != nil {
 		return nil, "", 0, err
 	}
-	t.review, t.rev = true, r.Rev
-	t.commit, _ = git(e.Root, "rev-parse", "HEAD")
+	t.review = true
 	s := e.Caller()
 	if ss := e.Sessions(); s == nil && len(ss) > 0 {
 		s = ss[0]
@@ -277,7 +293,6 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, left string, unmatched i
 		h := kept[i]
 		s.Lines, s.Removed = h.lines, h.removed
 		s.Offset, s.Old, s.New, s.OldNoEOL, s.Created = h.start-h.line, h.old, h.new, h.oldNoEOL, h.created
-		s.Changed = h.lines > 0 && s.text() != h.first
 		if n := len(s.Removed) - maxRemoved; n > 0 {
 			s.Removed = append(s.Removed[:maxRemoved:maxRemoved], fmt.Sprintf("… %d more", n))
 		}
@@ -293,7 +308,7 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, left string, unmatched i
 
 // review starts the user's own review of rev (:review).
 func (e *Editor) review(rev string) {
-	t, left, _, err := e.buildReview(&reviewScope{Agent: HookAgent, Rev: rev})
+	t, left, _, err := e.buildReview(&reviewScope{Agent: DefaultAgent, Rev: rev})
 	if err != nil {
 		e.Msg = "review: " + err.Error()
 		return
@@ -377,19 +392,10 @@ func (e *Editor) decideStep(s *Step, accept bool, reason string) {
 		return
 	}
 	s.Lines = 0
-	switch {
-	case accept:
+	if accept {
 		s.Verdict = Accepted
-		e.Msg = fmt.Sprintf("%s hunk %d", t.word(Accepted), s.N)
-	case t.pr: // the author's code: flag it, leave it
-		s.Verdict, s.Reason = Rejected, reason
-		tell := "I flagged this hunk"
-		e.Msg = fmt.Sprintf("flagged hunk %d", s.N)
-		if reason != "" {
-			tell += ": " + reason
-		}
-		s.Thread = append(s.Thread, Comment{Author: You, Text: tell})
-	default:
+		e.Msg = fmt.Sprintf("accepted hunk %d", s.N)
+	} else {
 		s.Verdict, s.Reason = Rejected, reason
 		s.Reverted = e.revertHunk(s)
 		tell := "I rejected this hunk and the old text is back"
@@ -421,7 +427,7 @@ func (e *Editor) decideStep(s *Step, accept bool, reason string) {
 // still there, saving the file unless it has unsaved changes.
 func (e *Editor) revertHunk(s *Step) bool {
 	b := s.Buf
-	b.Refresh()
+	e.refresh(b)
 	t := b.Text
 	lineStart := func(l int) int {
 		if l >= t.LineCount() {
@@ -486,19 +492,7 @@ func (t *Trail) tally() string {
 			r++
 		}
 	}
-	return fmt.Sprintf("%d %s, %d %s, %d not reviewed", a, t.word(Accepted), r, t.word(Rejected), len(t.Steps)-a-r)
-}
-
-// word names a verdict as the review uses it: in a PR's, accepting a hunk
-// marks it viewed and rejecting flags it.
-func (t *Trail) word(v Status) string {
-	switch {
-	case t.pr && v == Accepted:
-		return "viewed"
-	case t.pr && v == Rejected:
-		return "flagged"
-	}
-	return string(v)
+	return fmt.Sprintf("%d %s, %d %s, %d not reviewed", a, Accepted, r, Rejected, len(t.Steps)-a-r)
 }
 
 // report is what the agent is told when the review finishes.
@@ -509,8 +503,8 @@ func (t *Trail) report(e *Editor) string {
 		if s.Verdict != Rejected {
 			continue
 		}
-		fmt.Fprintf(&sb, "  %s %s:%d", t.word(Rejected), e.relName(s.Buf), s.Line()+1)
-		if !s.Reverted && !t.pr {
+		fmt.Fprintf(&sb, "  %s %s:%d", Rejected, e.relName(s.Buf), s.Line()+1)
+		if !s.Reverted {
 			sb.WriteString(" (changed since, so still in place)")
 		}
 		if s.Reason != "" {

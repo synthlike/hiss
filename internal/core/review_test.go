@@ -47,13 +47,13 @@ diff --git c.go c.go
 `
 	got, deleted := parseDiff(diff)
 	want := []diffHunk{
-		{path: "a.go", line: 2, lines: 3, first: "new one", added: 3, removed: []string{"old one", "old two"}, start: 2,
+		{path: "a.go", line: 2, lines: 3, added: 3, removed: []string{"old one", "old two"}, start: 2,
 			old: []string{"old one", "old two"}, new: []string{"new one", "new two", "new three"}},
 		{path: "a.go", line: 10, removed: []string{"-- a removed comment, not a header"}, start: 11,
 			old: []string{"-- a removed comment, not a header"}},
-		{path: "a.go", line: 11, lines: 2, first: "++ an added line, not a header", added: 2, start: 11,
+		{path: "a.go", line: 11, lines: 2, added: 2, start: 11,
 			new: []string{"++ an added line, not a header", "last"}},
-		{path: "with space\ttab.go", line: 1, lines: 3, first: "y", added: 2, removed: []string{"x"}, start: 1,
+		{path: "with space\ttab.go", line: 1, lines: 3, added: 2, removed: []string{"x"}, start: 1,
 			old: []string{"x", "same"}, new: []string{"y", "same", "z"}},
 		{path: "all of it.go", line: 1, removed: []string{"x"}, start: 1, old: []string{"x"}},
 	}
@@ -122,9 +122,6 @@ func TestReviewCommit(t *testing.T) {
 	if rows := e.TrailRows()[8]; len(rows) != 2 || rows[1].Text != "nine" {
 		t.Errorf("rows %+v", rows)
 	}
-	if e.trail.Steps[0].Changed {
-		t.Error("marked as changed since the commit")
-	}
 }
 
 func TestReviewUncommittedFirst(t *testing.T) {
@@ -160,17 +157,6 @@ func TestReviewMergeAgainstFirstParent(t *testing.T) {
 	e.review("HEAD")
 	if !strings.Contains(e.Msg, " merge it: 1 hunk") {
 		t.Errorf("msg %q", e.Msg)
-	}
-}
-
-func TestReviewMarksDrift(t *testing.T) {
-	e, _, commit := gitRepo(t)
-	second := "ONE\n" + tenLines[4:]
-	commit(second, "second")
-	commit("zero\n"+second, "third") // the commit's line 1 isn't line 1 any more
-	e.review("HEAD~")
-	if !e.trail.Steps[0].Changed {
-		t.Error("not marked as changed since the commit")
 	}
 }
 
@@ -367,7 +353,7 @@ func TestReviewRefreshesFromDisk(t *testing.T) {
 	e.openFile(path) // open, then changed behind hiss's back
 	commit("ONE\n"+tenLines[4:], "second")
 	e.review("")
-	if e.trail == nil || e.trail.Steps[0].Changed || e.Buf.Dirty() {
+	if e.trail == nil || e.Buf.Dirty() {
 		t.Fatalf("msg %q, trail %+v", e.Msg, e.trail)
 	}
 	os.WriteFile(path, []byte("ONE\n"+strings.Replace(tenLines[4:], "ten", "outside", 1)), 0o600) // and again
@@ -390,78 +376,6 @@ func TestReviewFinishEarly(t *testing.T) {
 	}
 	keys(e, "+")
 	if e.Msg != "this review is finished" {
-		t.Errorf("msg %q", e.Msg)
-	}
-}
-
-func TestReviewSaveAndLoad(t *testing.T) {
-	e, _ := changed(t)
-	keys(e, "- n o p e enter") // a verdict and a comment, delivered
-	sessionComments(e, "s")
-	e.comment("and this?") // not delivered yet
-	file := filepath.Join(t.TempDir(), "r.json")
-	keys(e, ": r s space")
-	e.Cmd = "rs " + file
-	keys(e, "enter")
-	data := fileText(t, file)
-	for _, want := range []string{`"kind": "review"`, `"version": 1`, `"old": [`, `"delivered": true`, `"commit": "`} {
-		if !strings.Contains(data, want) {
-			t.Errorf("file lacks %s:\n%s", want, data)
-		}
-	}
-	e.clearTrail()
-	e.loadTrail(file)
-	if !strings.Contains(e.Msg, "holds a review: :rl loads it") {
-		t.Errorf(":tl: %q", e.Msg)
-	}
-	e.loadReview(file)
-	tr := e.trail
-	if tr == nil || !tr.review || tr.Steps[0].Verdict != Rejected || len(tr.Steps[1].Thread) != 1 {
-		t.Fatalf("loaded %+v, msg %q", tr, e.Msg)
-	}
-	ds := sessionComments(e, "s")
-	if len(ds) != 1 || ds[0].Text != "and this?" {
-		t.Errorf("after loading, delivered %+v", ds)
-	}
-	e.goToStep(1) // the rest of the review still works
-	keys(e, "+")
-	if !tr.finished {
-		t.Error("not finished")
-	}
-}
-
-func TestReviewLoadWithFileGone(t *testing.T) {
-	e, _, _ := gitRepo(t)
-	dir := t.TempDir()
-	file := filepath.Join(dir, "r.json")
-	os.WriteFile(file, []byte(`{"kind":"review","version":1,"title":"old","steps":[
-		{"path":"a.txt","line":1,"text":"one","old":["x"],"new":["one"]},
-		{"path":"nope.txt","line":1,"text":"x"}]}`), 0o600)
-	e.loadReview(file)
-	if !strings.Contains(e.Msg, "files gone: nope.txt") || len(e.trail.Steps) != 1 {
-		t.Errorf("msg %q", e.Msg)
-	}
-}
-
-func TestTrailFileEnvelope(t *testing.T) {
-	e := projectEditor(t, "a\n")
-	file := filepath.Join(t.TempDir(), "t.json")
-	os.WriteFile(file, []byte(`{"title":"from before","steps":[{"path":"f.txt","line":1,"text":"a"}]}`), 0o600)
-	e.loadTrail(file)
-	if e.trail == nil || !strings.HasPrefix(e.Msg, "loaded from before") {
-		t.Fatalf("msg %q", e.Msg)
-	}
-	e.saveWalk(file, kindTrail)
-	if data := fileText(t, file); !strings.Contains(data, `"kind": "trail"`) {
-		t.Errorf("saved %s", data)
-	}
-	os.WriteFile(file, []byte(`{"kind":"trail","version":2,"title":"t","steps":[{"path":"f.txt"}]}`), 0o600)
-	e.loadTrail(file)
-	if !strings.Contains(e.Msg, "version 2 is newer") {
-		t.Errorf("msg %q", e.Msg)
-	}
-	e.saveReview(file)
-	if e.Msg != "no review to save" {
 		t.Errorf("msg %q", e.Msg)
 	}
 }
@@ -502,17 +416,5 @@ func TestReviewNotesLandOnTheirHunk(t *testing.T) {
 	}
 	if a, b := e.trail.Steps[0].Note, e.trail.Steps[1].Note; a != "+2 -1: both" || b != "+0 -1: both" {
 		t.Errorf("a range should note every hunk it overlaps: %q, %q", a, b)
-	}
-}
-
-func TestLoadedFinishedReviewIsNotReportedAgain(t *testing.T) {
-	e, _ := changed(t)
-	keys(e, ": r f enter")
-	sessionComments(e, "s")
-	file := filepath.Join(t.TempDir(), "r.json")
-	e.saveReview(file)
-	e.loadReview(file)
-	if ds := sessionComments(e, "s"); len(ds) != 0 || !e.trail.finished {
-		t.Errorf("finished %v, delivered %+v", e.trail.finished, ds)
 	}
 }

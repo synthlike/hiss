@@ -142,15 +142,24 @@ func TestTrailRange(t *testing.T) {
 		t.Errorf("picker = %+v", p)
 	}
 	keys(e, "esc")
-
-	file := filepath.Join(t.TempDir(), "trail.json")
-	e.execute("trail-save " + file)
-	e.execute("trail-load " + file)
-	if s := e.trail.Steps[0]; s.Line() != 1 || s.Last() != 3 {
-		t.Errorf("loaded range %d-%d, want 1-3 (msg %q)", s.Line(), s.Last(), e.Msg)
-	}
 	e.execute("trail-clear")
 	if n := len(e.Buf.anchors); n > len(e.jumps.list) {
 		t.Errorf("%d anchors left after clearing", n)
+	}
+}
+
+func TestSessionlessCallerCannotHijackTrailNews(t *testing.T) {
+	e := projectEditor(t, "a\nb\n")
+	turn(e, "s1")
+	if err := e.ShowTrail("claude", "walk", []StepInput{{Path: e.Buf.Path, Line: 1, Note: "hi"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.comment("question")
+	turn(e, "")
+	if n := e.TakeNews(); len(n.Comments) != 0 || n.Showing != "" {
+		t.Errorf("sessionless caller took s1's news: %+v", n)
+	}
+	if ds := sessionComments(e, "s1"); len(ds) != 1 || ds[0].Text != "question" {
+		t.Errorf("s1 comments = %+v", ds)
 	}
 }

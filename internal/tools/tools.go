@@ -32,8 +32,6 @@ while it is; a call fails with "hiss is not open" when it isn't.
   rejection (a rejected hunk is already reverted in the working tree; fix it
   with a new edit) and when the review ends. Answer comments with reply (step),
   then wait again until the review is over.
-- In a review of a GitHub PR (the user ran :pr), a rejected hunk is only
-  flagged, not reverted.
 - To walk the user through code (a flow, call sites, affected places), use
   show_trail rather than listing file:line in chat. A step can point at a line
   or a range of lines. Keep notes to one line and don't number them. Comments

@@ -34,7 +34,6 @@ var (
 	styleAdded     = tcell.StyleDefault.Foreground(color.Green)
 	styleYourNote  = tcell.StyleDefault.Foreground(color.Yellow)
 	styleAgentNote = tcell.StyleDefault.Foreground(color.Teal)
-	styleGitHub    = tcell.StyleDefault.Foreground(tcell.NewRGBColor(0xa3, 0x71, 0xf7)) // draft PR comments
 	styleError     = tcell.StyleDefault.Foreground(color.Red)
 	styleWarning   = tcell.StyleDefault.Foreground(color.Yellow)
 	styleInfo      = tcell.StyleDefault.Foreground(color.Teal)
@@ -145,7 +144,7 @@ var keyNames = map[tcell.Key]string{
 func Draw(s Screen, ed *core.Editor) {
 	w, h := s.Size()
 	t := ed.Buf.Text
-	trailRows, trailAbove := ed.TrailRows(), ed.TrailAbove()
+	trailAbove, trailRows := ed.TrailNotes()
 	reviewed := ed.ReviewLines() // lines a review hunk added
 	syn := highlight(ed.Lang(), t, ed.Top, h)
 	cursor := ed.Sel.Head
@@ -339,8 +338,6 @@ func drawTrailRow(s Screen, row, w, g int, n core.NoteLine) {
 		mark = "▸"
 	case n.Removed:
 		mark, st = "-", styleRemoved
-	case n.GitHub:
-		mark, st = "▌", styleGitHub
 	case n.Mine:
 		st = styleYourNote
 	}
@@ -411,8 +408,8 @@ type segment struct {
 }
 
 // statusRight returns the status line's right side, from the right: the
-// cursor, problems, questions, the env, the run going and the agent. What
-// matters most when the window is narrow ranks highest: the agent's state.
+// cursor, problems, the env, the run going and the agent. What matters most
+// when the window is narrow ranks highest: the agent's state.
 func statusRight(ed *core.Editor) []segment {
 	line, col := ed.Cursor()
 	segs := []segment{{text: fmt.Sprintf("%d:%d ", line+1, col+1), style: styleStatus}}
@@ -433,8 +430,8 @@ func statusRight(ed *core.Editor) []segment {
 		add(spinner(ed.Now())+" "+r+" (C-c)", spinner(ed.Now())+" run", 1)
 	}
 	if a := agentStatus(ed); a != "" {
-		short := strings.Replace(a, " "+core.HookAgent+" · ", " ", 1) // "◆ review"
-		add(a, strings.Replace(short, " "+core.HookAgent, "", 1), 6)
+		short := strings.Replace(a, " "+core.DefaultAgent+" · ", " ", 1) // "◆ review"
+		add(a, strings.Replace(short, " "+core.DefaultAgent, "", 1), 4)
 	}
 	return segs
 }
@@ -489,15 +486,10 @@ func spinner(now time.Time) string {
 
 // tickFor returns how often to redraw: often while a spinner turns.
 func tickFor(ed *core.Editor) time.Duration {
-	if animating(ed) {
+	if ed.RunTitle() != "" {
 		return spinnerTick
 	}
 	return time.Second
-}
-
-// animating reports whether the status line has a spinner turning.
-func animating(ed *core.Editor) bool {
-	return ed.RunTitle() != ""
 }
 
 // agentStatus describes the most recently active agent session for the
@@ -511,9 +503,9 @@ func agentStatus(ed *core.Editor) string {
 	var out string
 	switch {
 	case s.Awaiting(ed.Now()):
-		out = "◆ " + core.HookAgent + " · review"
+		out = "◆ " + core.DefaultAgent + " · review"
 	default:
-		out = "○ " + core.HookAgent
+		out = "○ " + core.DefaultAgent
 	}
 	if len(ss) > 1 {
 		out += fmt.Sprintf(" +%d", len(ss)-1)
@@ -526,29 +518,27 @@ func agentStatus(ed *core.Editor) string {
 func drawMenu(s Screen, w, bottom int, m *core.Menu, left bool) {
 	keyWidth := 0
 	for _, it := range m.Items {
-		keyWidth = max(keyWidth, len(it.Key))
+		keyWidth = max(keyWidth, utf8.RuneCountInString(it.Key))
 	}
-	width := len(m.Title) + 2
+	width := utf8.RuneCountInString(m.Title) + 2
 	for _, it := range m.Items {
-		width = max(width, keyWidth+len(it.Desc)+4)
+		width = max(width, keyWidth+utf8.RuneCountInString(it.Desc)+4)
 	}
+	width = min(width, w)
 	x, y := max(w-width-1, 0), max(bottom-len(m.Items)-1, 0)
 	if left {
 		x = 0
 	}
+	right := x + width
 	fill(s, x, y, width, styleMenu)
-	putString(s, x+1, y, m.Title, styleMenu.Bold(true))
+	drawText(s, x+1, y, right, m.Title, 0, style(styleMenu.Bold(true)))
 	for i, it := range m.Items {
 		if y+1+i >= bottom {
 			break
 		}
-		st, key := styleMenu, styleMenuKey
-		if i+1 == m.Current {
-			st, key = styleSel, styleSel.Bold(true)
-		}
-		fill(s, x, y+1+i, width, st)
-		putString(s, x+1, y+1+i, it.Key, key)
-		putString(s, x+3+keyWidth, y+1+i, it.Desc, st)
+		fill(s, x, y+1+i, width, styleMenu)
+		drawText(s, x+1, y+1+i, right, it.Key, 0, style(styleMenuKey))
+		drawText(s, x+3+keyWidth, y+1+i, right, it.Desc, 0, style(styleMenu))
 	}
 }
 

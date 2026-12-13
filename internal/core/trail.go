@@ -13,21 +13,18 @@ type Trail struct {
 	Steps                 []*Step
 	current               int  // index of the step last visited, -1 before the first
 	review                bool // a review of hunks; see review.go
-	pr                    bool // a review of a PR (:pr): verdicts don't touch the tree
 	finished, told        bool // the review is over; the agent has its report
 	summary               string
-	rev, commit           string // what a review shows, and HEAD when it was made
 }
 
 // Step is one stop on a trail.
 type Step struct {
-	N       int // 1-based position in the trail
-	Buf     *Buffer
-	at      *anchor // start of the step's line
-	end     *anchor // end of a range's last line; nil for one line
-	Note    string
-	Thread  []Comment
-	Changed bool // loaded from a file whose saved line text no longer matches
+	N      int // 1-based position in the trail
+	Buf    *Buffer
+	at     *anchor // start of the step's line
+	end    *anchor // end of a range's last line; nil for one line
+	Note   string
+	Thread []Comment
 
 	// In a review:
 	Lines    int      // the lines of new text from the step's line
@@ -133,19 +130,22 @@ func (e *Editor) clearTrail() {
 	e.Msg = "cleared the trail"
 }
 
-// TrailRows returns the rows drawn under lines of the visible buffer for the
-// trail: each step's note, then its comment thread; and a PR's draft comments.
+// TrailNotes returns the rows drawn above and below lines of the visible
+// buffer for the trail: each step's note, removed lines, and comment thread.
 // A step on a range of lines, and an undecided review hunk that adds lines,
-// has its note (and the hunk its old lines) above it instead (TrailAbove), and
-// its thread under its last line.
+// has its note (and the hunk its old lines) above it, and its thread under
+// its last line.
+func (e *Editor) TrailNotes() (above, below map[int][]NoteLine) {
+	return e.trailRows()
+}
+
+// TrailRows returns the rows drawn under lines of the visible buffer.
 func (e *Editor) TrailRows() map[int][]NoteLine {
 	_, below := e.trailRows()
 	return below
 }
 
-// TrailAbove returns the rows drawn above lines of the visible buffer for the
-// trail: the notes of ranges, and the notes and old lines of review hunks
-// that add lines.
+// TrailAbove returns the rows drawn above lines of the visible buffer.
 func (e *Editor) TrailAbove() map[int][]NoteLine {
 	above, _ := e.trailRows()
 	return above
@@ -163,11 +163,8 @@ func (e *Editor) trailRows() (above, below map[int][]NoteLine) {
 			continue
 		}
 		l, note := s.Line(), s.Note
-		if s.Changed {
-			note += " (changed since saved)"
-		}
 		if s.Verdict != "" {
-			note += " · " + e.trail.word(s.Verdict)
+			note += " · " + string(s.Verdict)
 		}
 		head := rows
 		if s.Lines > 0 || s.ranged() {
@@ -183,7 +180,6 @@ func (e *Editor) trailRows() (above, below map[int][]NoteLine) {
 			rows[s.Last()] = append(rows[s.Last()], th...)
 		}
 	}
-	e.draftRows(rows)
 	if len(rows) == 0 {
 		rows = nil
 	}
@@ -233,11 +229,7 @@ func (e *Editor) goToStep(i int) {
 	e.setHead(s.Buf.Text.LineStart(line))
 	e.showLines(line, s.Last())
 	e.Msg = fmt.Sprintf("step %d/%d: %s", s.N, len(t.Steps), oneLine(s.Note))
-	switch {
-	case !t.review || t.finished || s.Verdict != "":
-	case t.pr:
-		e.Msg += " (+ viewed · - flag · # comment)"
-	default:
+	if t.review && !t.finished && s.Verdict == "" {
 		e.Msg += " (+ accept · - reject · # comment)"
 	}
 }
@@ -347,7 +339,7 @@ func (e *Editor) TakeNews() News {
 	}
 	var n News
 	t := e.trail
-	if t == nil || t.Session != "" && id != "" && t.Session != id {
+	if t == nil || t.Session != "" && t.Session != id {
 		return n
 	}
 	if t.Session == "" {

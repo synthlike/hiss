@@ -42,10 +42,9 @@ func TestCommandHints(t *testing.T) {
 func TestCompleteCommand(t *testing.T) {
 	e := newEditor(t, "a\n")
 	cases := []struct{ typed, want string }{
-		{"hunk-acc", "hunk-accept"}, // hunk-accept or hunk-accept-all
-		{"co", "comment "},          // takes an argument
-		{"trail", "trail-"},         // trail-clear, trail-save or trail-load
-		{"trail-c", "trail-clear"},
+		{"hunk-acc", "hunk-accept"},
+		{"co", "comment "}, // takes an argument
+		{"trail", "trail-clear"},
 		{"h", "h"},
 		{"zz", "zz"},
 	}
@@ -80,4 +79,36 @@ func equal(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+func TestCommandHistory(t *testing.T) {
+	e := newEditor(t, "a\n")
+	for _, c := range []string{"c one", "env", "c two"} {
+		keys(e, ":")
+		e.Cmd = c
+		keys(e, "enter")
+	}
+	keys(e, ":")
+	for _, c := range []struct{ key, want string }{
+		{"up", "c two"},
+		{"up", "env"},
+		{"up", "c one"},
+		{"up", "c one"}, // the oldest stays
+		{"down", "env"},
+		{"down", "c two"},
+		{"down", ""}, // back to what was typed
+	} {
+		keys(e, c.key)
+		if e.Cmd != c.want {
+			t.Errorf("after %s: %q, want %q", c.key, e.Cmd, c.want)
+		}
+	}
+	keys(e, "c up") // only lines starting with what's typed
+	if e.Cmd != "c two" {
+		t.Errorf("filtered: %q", e.Cmd)
+	}
+	keys(e, "up")
+	if e.Cmd != "c one" {
+		t.Errorf("filtered, older: %q", e.Cmd)
+	}
 }

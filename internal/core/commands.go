@@ -32,20 +32,10 @@ var commands = []command{
 	{[]string{"hr", "hunk-reject"}, "[reason]", "reject the review hunk, telling the agent why", func(e *Editor, arg string) { e.reviewHunk(false, arg) }},
 	{[]string{"c", "comment"}, "<text>", "comment on the trail step or review hunk", (*Editor).comment},
 	{[]string{"rv", "review"}, "[rev]", "walk a change's hunks: uncommitted, else the last commit, or a revision or range", (*Editor).review},
-	{[]string{"pr", "pr-review"}, "<n>", "check out GitHub PR n, detached, and walk its hunks", (*Editor).openPR},
-	{[]string{"prd", "pr-done"}, "", "leave the PR: check out the branch :pr started from", func(e *Editor, _ string) { e.leavePR() }},
-	{[]string{"gc", "gh-comment"}, "<text>", "draft a GitHub comment on the PR's line, or selected lines", (*Editor).ghComment},
-	{[]string{"gcd", "gh-comment-drop"}, "", "drop the draft GitHub comments on this line", func(e *Editor, _ string) { e.dropGHComment() }},
-	{[]string{"prs", "pr-submit"}, "[approve|changes] [text]", "send the draft comments to GitHub as one review, after asking", (*Editor).submitPR},
-	{[]string{"rs", "review-save"}, "<path>", "save the review as JSON, with its diff and discussion", (*Editor).saveReview},
-	{[]string{"rl", "review-load"}, "<path>", "load a review saved with :rs", (*Editor).loadReview},
 	{[]string{"rf", "review-finish"}, "[word for the agent]", "finish the review, even with hunks left", (*Editor).finishReview},
 	{[]string{"rr", "rerun"}, "", "run the last command again", func(e *Editor, _ string) { e.rerun() }},
 	{[]string{"env"}, "[name]", "switch the environment runs use, or list them", (*Editor).switchEnv},
-	{[]string{"n", "note"}, "<text>", "add a note on this line to " + notesFile, (*Editor).note},
 	{[]string{"tc", "trail-clear"}, "", "stop showing the trail", func(e *Editor, _ string) { e.clearTrail() }},
-	{[]string{"ts", "trail-save"}, "<path>", "save the trail as JSON", (*Editor).saveTrail},
-	{[]string{"tl", "trail-load"}, "<path>", "load a trail saved with :ts", (*Editor).loadTrail},
 }
 
 func findCommand(name string) *command {
@@ -103,11 +93,6 @@ func (e *Editor) CommandHints() *Menu {
 			continue
 		}
 		key := strings.TrimSpace(strings.Join(c.names, " / ") + " " + c.args)
-		if inArgs {
-			if hints := e.argHints(key); hints != nil {
-				return hints
-			}
-		}
 		m.Items = append(m.Items, MenuItem{Key: key, Desc: c.desc})
 	}
 	if len(m.Items) == 0 {
@@ -120,13 +105,14 @@ func (e *Editor) CommandHints() *Menu {
 // matching commands agree, adding a space once it is complete and takes
 // arguments.
 func (e *Editor) completeCommand() {
-	if strings.Contains(e.Cmd, " ") {
+	cmd := strings.TrimLeft(e.Cmd, " ")
+	if strings.Contains(cmd, " ") {
 		return
 	}
 	var names []string
 	var last *command
 	for i := range commands {
-		if n := commands[i].matching(e.Cmd); n != "" {
+		if n := commands[i].matching(cmd); n != "" {
 			names, last = append(names, n), &commands[i]
 		}
 	}
@@ -158,4 +144,43 @@ func (e *Editor) quit() {
 		}
 	}
 	e.Quit = true
+}
+
+// maxHistory caps the : line's history.
+const maxHistory = 100
+
+// remember adds a command line to the history ↑ brings back.
+func (e *Editor) remember(cmd string) {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return
+	}
+	e.cmdHist = append(slices.DeleteFunc(e.cmdHist, func(c string) bool { return c == cmd }), cmd)
+	if len(e.cmdHist) > maxHistory {
+		e.cmdHist = e.cmdHist[len(e.cmdHist)-maxHistory:]
+	}
+}
+
+// stepHistory puts an older (dir -1) or newer (dir 1) command line on the :
+// line, among those starting with what was typed before stepping; past the
+// newest, what was typed comes back.
+func (e *Editor) stepHistory(dir int) {
+	if e.histAt < 0 {
+		if dir > 0 {
+			return
+		}
+		e.histAt, e.histTyped = len(e.cmdHist), e.Cmd
+	}
+	for i := e.histAt + dir; i >= 0 && i < len(e.cmdHist); i += dir {
+		if strings.HasPrefix(e.cmdHist[i], e.histTyped) {
+			e.histAt, e.Cmd = i, e.cmdHist[i]
+			return
+		}
+	}
+	switch {
+	case dir > 0:
+		e.histAt, e.Cmd = -1, e.histTyped
+	case e.histAt == len(e.cmdHist):
+		e.histAt = -1 // nothing older matched; the line stays as typed
+	}
 }

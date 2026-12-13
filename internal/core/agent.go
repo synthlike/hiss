@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// HookAgent names the agent behind sessions: Claude Code, which sends this as
-// its MCP client name. Reviews the user starts by hand go to it.
-const HookAgent = "claude-code"
+// DefaultAgent names the agent behind sessions: Claude Code, which sends this
+// as its MCP client name. Reviews the user starts by hand go to it.
+const DefaultAgent = "claude-code"
 
 // Session is one agent conversation, known from the session ID its MCP
 // bridge reports with each call.

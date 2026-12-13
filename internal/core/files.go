@@ -2,8 +2,11 @@ package core
 
 import (
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -64,11 +67,11 @@ func (e *Editor) openFilePicker() {
 func (e *Editor) openBufferPicker() {
 	p := &Picker{Title: "buffers"}
 	for _, b := range e.Bufs {
-		var detail []string
+		detail := ""
 		if b.Dirty() {
-			detail = append(detail, "[+]")
+			detail = "[+]"
 		}
-		p.Items = append(p.Items, PickItem{Label: b.Name, Detail: strings.Join(detail, " "),
+		p.Items = append(p.Items, PickItem{Label: b.Name, Detail: detail,
 			Run: func(e *Editor) { e.pushJump(); e.SwitchTo(b) }})
 	}
 	e.Picker = p
@@ -79,4 +82,64 @@ func (e *Editor) underRoot(path string) (string, bool) {
 	rel, err := filepath.Rel(e.Root, path)
 	inside := rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 	return rel, err == nil && e.Root != "" && inside
+}
+
+// pathAround ends a path under the cursor: spaces, quotes and brackets.
+const pathAround = " \t\"'`()[]{}<>,;|="
+
+// fileAt matches a path with an optional :line and :col after it.
+var fileAt = regexp.MustCompile(`^(.+?)(?::(\d+))?(?::(\d+))?:?$`)
+
+// gotoFile opens the file named under the cursor, or by the selection, at
+// its :line and :col if it has them. Relative names are tried against the
+// buffer's directory, the project root, and where hiss started.
+func (e *Editor) gotoFile() {
+	from, to := e.selRange()
+	t := e.Buf.Text
+	var name string
+	if e.Sel.Anchor != e.Sel.Head {
+		name = string(t.Slice(from, to))
+	} else {
+		start, end := t.LineStart(e.line()), t.LineEnd(e.line())
+		s := string(t.Slice(start, end))
+		col := min(e.Sel.Head-start, len(s))
+		l, r := col, col
+		for l > 0 && !strings.ContainsRune(pathAround, rune(s[l-1])) {
+			l--
+		}
+		for r < len(s) && !strings.ContainsRune(pathAround, rune(s[r])) {
+			r++
+		}
+		name = s[l:r]
+	}
+	name = strings.TrimRight(strings.TrimSpace(name), ".")
+	m := fileAt.FindStringSubmatch(name)
+	if m == nil {
+		e.Msg = "no file name under the cursor"
+		return
+	}
+	name = m[1]
+	if strings.HasPrefix(name, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			name = filepath.Join(home, name[2:])
+		}
+	}
+	var dirs []string
+	if e.Buf.Path != "" {
+		dirs = append(dirs, filepath.Dir(e.Buf.Path))
+	}
+	cwd, _ := os.Getwd()
+	dirs = append(dirs, e.Root, cwd)
+	path := e.existing(name, dirs)
+	if path == "" {
+		e.Msg = "no file " + name
+		return
+	}
+	line, _ := strconv.Atoi(m[2])
+	col, _ := strconv.Atoi(m[3])
+	if line > 0 {
+		e.openAt(path, line, col)
+		return
+	}
+	e.openFile(path)
 }

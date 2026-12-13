@@ -24,31 +24,9 @@ starting its Claude.
   reason: the old text goes back in your working tree, unsaved edits stay
   unsaved, and history isn't touched. If the text has changed since, it stays
   and Claude hears that. `#` comments, and Claude answers as you go, while it
-  waits on the review with `await_review`. The review
-  finishes when every hunk is decided, or with `:rf [word for Claude]`, and
-  Claude gets a report. `:rs <path>` and `:rl <path>` save and load a
-  review as JSON, with its diff, verdicts and discussion, so it can be picked up
-  later. Untracked and deleted files aren't shown.
-- **Review a GitHub PR.** `:pr <n>` finds the PR with `gh`, fetches it from the
-  remote that points at its repository and checks its head out detached; the
-  tree must be clean. It walks the PR's hunks like `:review`, but the code is
-  the author's: `+` marks a hunk viewed and `-` flags it, with an optional
-  reason, and neither touches the files. `#` still talks to Claude. `:prd`
-  (`:pr-done`) checks out the branch you started from.
-- **Comment on GitHub.** `:gc <text>` drafts an official comment on the line
-  under the cursor, or on the selected lines within one hunk. GitHub only takes
-  comments on lines its diff shows, the changed lines and three around each
-  hunk, so others are refused right away. Drafts show in purple under their
-  line and are kept in `.hiss/pr/<n>.json` as you write them; `:pr <n>` picks
-  them up again, and warns if the PR has moved on since. `:gcd` drops the drafts
-  on a line. Comments go on the new side only
-  for now, and a draft can't be edited: drop it and write it again.
-- **Send the review.** `:prs [approve|changes] [text]` (`:pr-submit`) sends
-  your accepted drafts as one review of the commit you reviewed, with `text` as
-  its summary; `changes` needs one. It asks first, and says so if the author has
-  pushed since. Sent drafts are dropped; if GitHub refuses, they stay and its
-  reason is shown. GitHub doesn't let you approve or request changes on your own
-  PR.
+  waits on the review with `await_review`. The review finishes when every hunk
+  is decided, or with `:rf [word for Claude]`, and Claude gets a report.
+  Untracked and deleted files aren't shown.
 - **Get a tour.** Ask "walk me through the auth flow": Claude shares a trail of
   steps with notes, which you follow with `]s` and can comment on with `#`.
 - **Comments reach Claude while it waits.** Nothing wakes Claude after its turn
@@ -69,9 +47,6 @@ starting its Claude.
 | `+` / `-` / `#` | accept / reject / comment |
 | `space f` `b` `t` | pick a file, buffer or step |
 | `:rf [word]` | finish the review |
-| `:pr <n>` / `:prd` | review GitHub PR n / go back |
-| `:gc <text>` / `:gcd` | draft a GitHub comment / drop the line's |
-| `:prs [approve\|changes] [text]` | send the drafts as one review |
 
 ## Editing
 
@@ -85,24 +60,14 @@ starting its Claude.
   declaration. `mm` goes to the matching bracket.
 - `/` searches as you type, `n` / `N` repeat, `*` searches for the selection.
 - `:<line>` goes to a line; `C-o` / `C-i` jump back and forward.
-- `:` shows the commands as you type; `tab` completes them. For a path
-  (`:e`, `:w`, `:rl`, `:tl`, …) the hints list the project's files matching
-  what you've typed, fuzzily; a path starting with `/`, `~/`, `./` or `../`
-  lists that directory instead. `tab` / `↓` put the next one on the line,
-  `S-tab` / `↑` the previous. `:env` completes environment names, `:rv`
-  branches and recent commits (also the end of a `a..b` range, and commits by
-  subject), and `:pr` open PRs by number, title or author, as `gh` lists them.
-- `↑` / `↓` on the `:` line step through the commands you ran this session,
-  among those starting with what you've typed; where there's an argument to
-  complete, they complete it instead.
+- `:` shows the commands as you type; `tab` completes them. `↑` / `↓` step
+  through the commands you ran this session, among those starting with what
+  you've typed.
 - `gf` opens the file named under the cursor, or by the selection, at its
   `:line:col` if it has one, trying the buffer's directory, then the project
   root. `C-o` comes back.
 - Lines are numbered, and long lines wrap at the edge of the window; `j` / `k`
   still move by line.
-- `:note <text>` (`:n`) adds a line to `.hiss/notes.md` with the date, the
-  commit (`+` if the file has changed since) and the cursor's `path:line`;
-  `space n` lists the notes, newest first.
 - Files get a language server from a built-in table, the first one on your
   PATH; no config. Install one later and restart hiss to use it.
 
@@ -121,14 +86,12 @@ starting its Claude.
   shows below, and `]d` / `[d` go to the next / previous.
   `gd` goes to a definition and `gr` lists references;
   `space s` lists the file's symbols.
-  Resting the cursor on a name highlights its other uses; on `func` or
-  `return`, the function's returns.
-- Light highlighting for Go, Solidity, JS/TS and other C-like languages, shell
+- Light highlighting for Go, JS/TS and other C-like languages, shell
   (also dotfiles and `#!` scripts), Python, Ruby, YAML, TOML, JSON, SQL, `.http`,
-  Terraform, Dockerfiles, Markdown and Lisps (Common Lisp, Scheme, Racket,
-  Clojure, Emacs Lisp, Fennel, Janet).
-- Colours follow your terminal's light or dark background; `HISS_THEME=light` or
-  `dark` overrides.
+  Terraform, Dockerfiles and Markdown.
+- Colours follow the terminal background when it reports one. Set
+  `HISS_THEME=light` or `HISS_THEME=dark` to choose a palette explicitly.
+  Terminals that do not report a background use the dark palette.
 
 ## Running
 

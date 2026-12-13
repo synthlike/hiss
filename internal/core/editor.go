@@ -37,10 +37,9 @@ type Selection struct{ Anchor, Head int }
 
 // Menu is a prefix key's table of follow-up keys, shown as hints while open.
 type Menu struct {
-	Title   string
-	Items   []MenuItem
-	Current int                         // 1 + the index of the highlighted item, or 0
-	Else    func(e *Editor, key string) // for any other key; nil to just close
+	Title string
+	Items []MenuItem
+	Else  func(e *Editor, key string) // for any other key; nil to just close
 }
 
 type MenuItem struct {
@@ -80,10 +79,6 @@ type Editor struct {
 	goal      int // preferred column for vertical moves, -1 if none
 	register  string
 	sessions  map[string]*Session
-	compl     *completion      // the : line's argument completion, while stepping through it
-	cmdFiles  []string         // the project's files, listed once per : line for completion
-	cmdRevs   []candidate      // branches and commits, listed once per : line for :rv
-	prs       prList           // open PRs for :pr, kept a while
 	cmdHist   []string         // : lines run this session, oldest first
 	histAt    int              // the history entry on the line, or -1
 	histTyped string           // what was typed before stepping through the history
@@ -92,8 +87,6 @@ type Editor struct {
 	now       func() time.Time // replaced in tests
 	notices   []Toast          // raised since the UI last took them
 	trail     *Trail           // the trail an agent shared, if any
-	pr        *pullRequest     // the PR :pr checked out, if any
-	prBusy    bool             // :pr is fetching one
 	search    searchState
 	jumps     jumpList
 	servers   map[string]langServer // by name; nil if it failed to start
@@ -195,7 +188,7 @@ var normalKeys = map[string]func(*Editor){
 	"[":     func(e *Editor) { e.Menu = &prevMenu },
 	"space": func(e *Editor) { e.Menu = &spaceMenu },
 	":": func(e *Editor) {
-		e.Mode, e.Cmd, e.compl, e.cmdFiles, e.cmdRevs, e.histAt = Command, "", nil, nil, nil, -1
+		e.Mode, e.Cmd, e.histAt = Command, "", -1
 	},
 
 	"enter": (*Editor).runAtCursor,
@@ -241,7 +234,6 @@ var spaceMenu = Menu{Title: "space", Items: []MenuItem{
 	{"b", "buffers", (*Editor).openBufferPicker},
 	{"t", "steps", (*Editor).openTrailPicker},
 	{"s", "symbols", (*Editor).openSymbolPicker},
-	{"n", "notes", (*Editor).openNotePicker},
 	{"r", "saved runs", (*Editor).openRunPicker},
 	{"o", "output", (*Editor).openOutput},
 }}
@@ -284,12 +276,8 @@ func (e *Editor) insertKey(k string) {
 }
 
 func (e *Editor) commandKey(k string) {
-	switch k {
-	case "tab", "backtab":
+	if k != "down" && k != "up" {
 		e.histAt = -1
-	case "down", "up":
-	default:
-		e.compl, e.histAt = nil, -1 // the line changes; candidates follow it again
 	}
 	switch k {
 	case "esc", "C-c":
@@ -308,16 +296,11 @@ func (e *Editor) commandKey(k string) {
 	case "space":
 		e.Cmd += " "
 	case "tab":
-		if !e.stepCompletion(1) {
-			e.completeCommand()
-		}
-	case "backtab":
-		e.stepCompletion(-1)
-	case "up", "down": // the history, unless there's an argument to complete
-		dir := map[string]int{"up": -1, "down": 1}[k]
-		if e.histAt >= 0 || !e.stepCompletion(dir) {
-			e.stepHistory(dir)
-		}
+		e.completeCommand()
+	case "up":
+		e.stepHistory(-1)
+	case "down":
+		e.stepHistory(1)
 	default:
 		if utf8.RuneCountInString(k) == 1 {
 			e.Cmd += k
@@ -601,6 +584,13 @@ func (e *Editor) moveCursor(b *Buffer, ed text.Edit) {
 // the buffer has no unsaved changes, as when an agent edits it with its own
 // tools. Other buffers are reread when they are shown.
 func (e *Editor) RefreshVisible() { e.refresh(e.Buf) }
+
+// refreshBuffers rereads every clean open buffer whose file changed on disk.
+func (e *Editor) refreshBuffers() {
+	for _, b := range e.Bufs {
+		e.refresh(b)
+	}
+}
 
 // idle reports whether the user is between commands: in normal mode with no
 // picker or menu open, so something an agent sends can take the screen.
