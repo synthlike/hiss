@@ -1,21 +1,17 @@
 # hiss
 
-A small terminal editor to keep open next to Claude Code.
+A small modal terminal editor to keep open next to Claude Code.
 
-Claude does the editing with its own tools, as usual. hiss is where you follow
-along: Claude walks you through code, sends you the changes worth a second
-look, and you run your tests, queries and requests without leaving the editor.
+Claude edits files with its own tools. hiss follows the changes on disk.
+You can ask about a line, review a change and check it against a running
+service without leaving the code.
 
-- **Get a tour.** Ask "walk me through the auth flow" and Claude leaves a trail
-  of notes right on the code. Step through it and ask questions in place.
-- **Review what matters.** For the changes that deserve a look (auth,
-  deletions, migrations, real choices), Claude sends a review. Accept, reject
-  or discuss each hunk inline. You can review your own changes or a commit the
-  same way.
-- **Run things.** Press `enter` on a test, a SQL query or an HTTP request and
-  the output shows up below the code.
-
-hiss is optional: if it isn't open, Claude just carries on without it.
+- **Understand the code.** Ask Claude to walk you through the auth flow,
+  or select a few lines and press `#` to ask why a lock is needed.
+- **Review what matters.** Step through the changes Claude flagged.
+  Keep a change with `+`, put the old code back with `-`, or discuss it inline.
+- **Try it yourself.** Press Enter on a Go test, SQL query or HTTP request.
+  The result appears below the code and the cursor stays put.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/code-tour-dark.png">
@@ -42,33 +38,84 @@ Start Claude Code in another pane and you're set. Running two Claude sessions
 in one project? Open a second hiss before starting the second Claude, and each
 pairs with its own editor.
 
-## Trails and reviews
+## Ask about code
 
-A trail is a list of steps, each a line or a few lines with a short note.
-`]s` and `[s` move between steps; `#` asks a question there and Claude answers
-under it.
+Ask Claude to “walk me through the auth flow”. It leaves a trail of notes
+on the relevant lines across files. Use `]s` and `[s` to follow the trail.
 
-A review works the same way, but each step is a change: `+` accepts it, `-`
-rejects it (and puts the old code back), and `#` starts a discussion. Type
-`:review` to review your own uncommitted changes or a commit.
+Press `#` on any line or selection to ask a question. On a trail step, this
+continues the discussion there. **Pending** means the agent hasn't collected
+your comment yet. If Claude has finished its turn, tell it “I left a question
+in hiss”. Its reply appears under the code.
+
+## Review a change
+
+Claude can send just the changes that deserve a second look, with notes on
+what to check. To start your own review, type `:review` for uncommitted changes
+(or the last commit on a clean tree), or `:review main..HEAD` for a branch.
+
+`+` keeps the change and moves to the next undecided hunk. `-` asks for an
+optional reason and restores the old text in your working tree if the hunk
+still matches. The review summary flags untracked and deleted files left out
+of the walkthrough. Open `space t` to see the steps again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/review-dark.png">
   <img alt="An inline review in hiss: Claude's switch to JSON responses, with notes; the first hunk is accepted and a comment thread sits under the next." src="docs/screenshots/review-light.png" width="600">
 </picture>
 
-Claude reads your comments while it's waiting on the review. If it has
-already finished its turn, tell it you've left some.
+## Run tests, SQL and HTTP
 
-## Running things
+Press Enter inside a Go test to run it. No configuration needed.
 
-Put the cursor on something and press `enter`. What runs is set in
-`.hissrun` at the root of your project. A typical one covers tests, SQL and
-HTTP:
+For SQL and HTTP, add a `.hissrun` file at the project root. This example
+uses `psql` and runs curl commands through the shell. Only run blocks you
+trust.
 
 ```ini
-# Environments: each script sets DATABASE_URL and friends. The first is
-# active; :env switches. Staging asks before every run.
+[sql]
+match = *.sql
+cmd   = psql "$DATABASE_URL" -X -f -
+
+[http]
+match = *.http
+cmd   = sh
+```
+
+With `DATABASE_URL` and `API_URL` set in your shell, you can check what an
+endpoint returns and compare it with the row in the database.
+
+```sh
+# orders.http
+curl -sS -i "$API_URL/orders/42"
+```
+
+```sql
+-- orders.sql
+SELECT id, status FROM orders WHERE id = 42;
+```
+
+Separate requests or queries with blank lines. Enter runs the paragraph
+under the cursor, or the selected text. `esc` hides the result, `space o`
+opens the full output and `:rr` repeats the last run.
+
+**Hurl requests with growl.** If you keep requests in `.hurl` files, add
+this rule to `.hissrun`. In normal mode, Enter sends the whole buffer to
+`growl`, including unsaved edits, and runs only the request under the cursor.
+
+```ini
+[hurl]
+match = *.hurl
+input = file
+cmd   = growl -stdin -line "$line" "$file"
+```
+
+**Check the target before you run.** The status line previews the test or
+rule and its environment, including any environment pinned by the rule.
+Add these sections to `.hissrun` to start in dev and use `:env` to switch.
+Each script sets the variables for that environment.
+
+```ini
 [env]
 name   = dev
 source = scripts/env-dev.sh
@@ -77,26 +124,10 @@ source = scripts/env-dev.sh
 name    = staging
 source  = scripts/env-staging.sh
 confirm = true
-
-# Tests: enter in a Go test runs it, no rule needed.
-# This just makes them always run against dev.
-[go]
-env = dev
-
-# SQL: the query under the cursor goes to psql.
-[sql]
-match = *.sql
-cmd   = psql "$DATABASE_URL" -X -f -
-
-# HTTP: the request under the cursor, run by growl.
-[hurl]
-match = *.hurl
-input = file
-cmd   = growl -stdin -line "$line" "$file"
 ```
 
-Output shows up in a panel below the code; `esc` hides it. Plain curl
-commands in a `.http` file work too, with `cmd = sh`.
+On staging, hiss asks before every run. Put requests and queries worth
+keeping in `.hiss/runs/` and open them with `space r`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/run-http-dark.png">

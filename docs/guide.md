@@ -26,9 +26,18 @@ starting its Claude.
   and Claude hears that. `#` comments, and Claude answers as you go, while it
   waits on the review with `await_review`. The review finishes when every hunk
   is decided, or with `:rf [word for Claude]`, and Claude gets a report.
-  Untracked and deleted files aren't shown.
+  The summary and `space t` flag deleted files and, for the default
+  review, untracked files in scope. Their contents are omitted.
+  Explicit revisions only cover changes in Git.
 - **Get a tour.** Ask "walk me through the auth flow": Claude shares a trail of
   steps with notes, which you follow with `]s` and can comment on with `#`.
+- **Ask on any line.** Press `#` on a line or selection. Outside an existing
+  step, hiss adds a question anchored to those lines. It travels with the
+  trail and doesn't count as a hunk. The agent gets the file and line range.
+  The `pending` label disappears when the agent collects the comment.
+- **One trail at a time.** An agent can't replace an unfinished review or
+  unread comments. `:tc` clears the trail. Both `:tc` and `:rv` ask before
+  discarding unfinished work. Press `y` to confirm or Esc to keep it.
 - **Comments reach Claude while it waits.** Nothing wakes Claude after its turn
   ends: comments you leave then wait until you tell it to look, and it collects
   them with `await_review`.
@@ -129,8 +138,8 @@ cmd   = sh
 
 `[env]` sections name environments. Runs source the active one's script (with
 `set -a`, fresh each time) and get its name as `$env`. The first is active at
-start; `:env <name>` switches (`:env` alone picks), and the status line shows
-the name in teal. `confirm = true` asks before each run there and shows the
+start; `:env <name>` switches (`:env` alone picks), and the status line previews the
+rule or Go test alongside its effective environment in teal. `confirm = true` asks before each run there and shows the
 name in red. A rule's `env = <name>` always runs in that one. `[go]` sets
 the built-in test runner's `env`; a rule matching `*.go` replaces the runner
 instead.
