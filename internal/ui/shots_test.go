@@ -269,11 +269,56 @@ func (s *studio) jsonChange(t *testing.T) {
 }
 
 var scenes = []scene{
+	{"map", func(t *testing.T, s *studio) {
+		handler := s.path("server/hello.go")
+		tests := s.path("server/hello_test.go")
+		err := s.ed.ShowTrail("agent", "How GET /hello works", []core.StepInput{
+			{Path: s.path("cmd/greet/main.go"), Line: 11, ID: "main", Title: "main()", Subtitle: "Listen on :8080"},
+			{Path: handler, Line: 17, End: 21, ID: "routes", Parent: "main", Title: "Routes()", Subtitle: "Build the router"},
+			{Path: handler, Line: 19, ID: "get", Parent: "routes", Title: "GET /hello", Subtitle: "Match the request"},
+			{Path: handler, Line: 9, End: 12, ID: "name", Parent: "get", Title: "greet()", Subtitle: "Choose a name",
+				Note: "Get returns an empty string for both /hello and /hello?name=. Both requests get the same greeting."},
+			{Path: handler, Line: 13, ID: "named", Parent: "name", Title: "With a name", Subtitle: "Hello, Ada!"},
+			{Path: tests, Line: 8, End: 14, Parent: "named", Title: "TestGreet", Subtitle: "Check the supplied name"},
+			{Path: handler, Line: 10, End: 12, ID: "default", Parent: "name", Title: "Without a name", Subtitle: "Hello, world!"},
+			{Path: tests, Line: 16, End: 22, Parent: "default", Title: "TestGreetDefault", Subtitle: "Check the fallback"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.keys("space", "m", "j", "j", "j")
+	}},
+	{"review-map", func(t *testing.T, s *studio) {
+		s.open(t, "server/hello.go")
+		s.jsonChange(t)
+		handler := s.path("server/hello.go")
+		tests := s.path("server/hello_test.go")
+		_, _, err := s.ed.ShowReview("agent", "JSON greetings", "", nil, []core.StepInput{
+			{Path: handler, Line: 21, End: 25, Group: "Request", Context: true, Title: "Route GET /hello", Note: "The endpoint stays the same."},
+			{Path: handler, Line: 4, Group: "Response", Title: "Import encoding/json"},
+			{Path: handler, Line: 14, End: 17, Group: "Response", Title: "Encode the greeting", Note: "The response now wraps the greeting in a message field. Clients that read plain text will need to change."},
+			{Path: tests, Line: 11, Group: "Tests", Title: "Check the JSON body", Note: "The encoder appends a newline."},
+			{Path: tests, Line: 16, End: 22, Group: "Tests", Context: true, Title: "Check the fallback", Note: "This test still expects plain text."},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.keys("space", "m", "j", "+", "#")
+		s.typeText("What about clients that still expect plain text?")
+		s.keys("enter")
+		s.ed.TakeNews()
+		if err := s.ed.ReplyStep("agent", 3, "They would break. We can check the Accept header and keep plain text as the default."); err != nil {
+			t.Fatal(err)
+		}
+		s.keys("k", "j")
+		if s.ed.Picker.MapStep() != s.ed.Trail().Steps[2] || s.ed.Picker.ReviewProgress() != "1/3 reviewed" {
+			t.Fatal("expected to preview the JSON response")
+		}
+	}},
 	{"review", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
 		s.jsonChange(t)
-		s.ed.CallFrom("s1")
-		_, _, err := s.ed.ShowReview(core.HookAgent, "JSON greetings", "", nil, []core.StepInput{
+		_, _, err := s.ed.ShowReview("agent", "JSON greetings", "", nil, []core.StepInput{
 			{Path: s.path("server/hello.go"), Line: 14, End: 17, Note: "The body is JSON now; clients that read plain text break."},
 			{Path: s.path("server/hello_test.go"), Line: 11, Note: "The test expects the encoder's trailing newline."},
 		})
@@ -284,15 +329,14 @@ var scenes = []scene{
 		s.keys("#")
 		s.typeText("Should errors be JSON too?")
 		s.keys("enter")
-		if err := s.ed.ReplyStep(core.HookAgent, 2, "Yes: I'll add a small helper so every response has the same shape."); err != nil {
+		s.ed.TakeNews()
+		if err := s.ed.ReplyStep("agent", 2, "Yes: I'll add a small helper so every response has the same shape."); err != nil {
 			t.Fatal(err)
 		}
-		s.ed.MarkAwaiting()
 	}},
 	{"code-tour", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
-		s.ed.CallFrom("s1")
-		err := s.ed.ShowTrail(core.HookAgent, "How a request becomes a response", []core.StepInput{
+		err := s.ed.ShowTrail("agent", "How a request becomes a response", []core.StepInput{
 			{Path: s.path("cmd/greet/main.go"), Line: 11, Note: "main serves the routes on :8080."},
 			{Path: s.path("server/hello.go"), Line: 19, Note: "The router matches GET /hello and calls greet."},
 			{Path: s.path("server/hello.go"), Line: 9, End: 12, Note: "Read the visitor's name; fall back to a friendly default."},
@@ -307,7 +351,8 @@ var scenes = []scene{
 			s.keys("enter")
 		}
 		reply := func(n int, text string) {
-			if err := s.ed.ReplyStep(core.HookAgent, n, text); err != nil {
+			s.ed.TakeNews()
+			if err := s.ed.ReplyStep("agent", n, text); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -383,11 +428,15 @@ func TestShots(t *testing.T) {
 			}
 			ed := core.New(core.Scratch())
 			ed.Root = root
-			ed.Resize(shotW, shotH)
+			height := shotH
+			if sc.name == "review-map" {
+				height = 18
+			}
+			ed.Resize(shotW, height)
 			s := &studio{root: root, ed: ed}
 			sc.setup(t, s)
 			ed.Toast = core.Toast{}
-			g := newGrid(shotW, shotH)
+			g := newGrid(shotW, height)
 			Draw(g, ed)
 			title := "hiss — " + ed.Buf.Name
 			file := filepath.Join(*shotsOut, fmt.Sprintf("%s-%s.html", sc.name, *shotsTheme))

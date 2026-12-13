@@ -11,10 +11,12 @@ trap 'rm -rf "$tmp"' EXIT
 for theme in dark light; do
 	go test -tags shots -run TestShots ./internal/ui -args -out "$tmp" -theme "$theme"
 done
-# The window fits the 104x32 grid of shots_test.go; the PNGs are at 2x.
+# Each row is 22px, plus 70px for window chrome and padding.
 for f in "$tmp"/*.html; do
+	rows=$(grep -c '<div class="r">' "$f")
+	height=$((70 + 22 * rows))
 	"$chrome" --headless=new --disable-gpu --hide-scrollbars --user-data-dir="$tmp/chrome" \
-		--force-device-scale-factor=2 --window-size=1039,774 \
+		--force-device-scale-factor=2 --window-size=1039,"$height" \
 		--screenshot="docs/screenshots/$(basename "$f" .html).png" "file://$f" >/dev/null 2>&1
 done
 ls docs/screenshots/*.png
