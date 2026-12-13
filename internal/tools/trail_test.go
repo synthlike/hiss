@@ -109,7 +109,7 @@ func TestShowTrailMap(t *testing.T) {
 	cs, reqs := setup(t, "package main\n")
 	res := call(t, cs, "show_trail", map[string]any{"title": "flow", "steps": []map[string]any{
 		{"path": "main.go", "id": "start", "title": "Start"},
-		{"path": "main.go", "parent": "start", "title": "Finish"},
+		{"path": "main.go", "parent": "start", "title": "Finish", "subtitle": "Send response"},
 	}})
 	if res.IsError {
 		t.Fatal(text(res))
@@ -117,7 +117,7 @@ func TestShowTrailMap(t *testing.T) {
 	onEditor(reqs, func(e *core.Editor) {
 		e.HandleKey("space")
 		e.HandleKey("t")
-		if p := e.Picker; p == nil || len(p.Map) != 2 || p.Map[1].Label != "Finish" || p.Map[1].Parent != 0 {
+		if p := e.Picker; p == nil || len(p.Map) != 2 || p.Map[1].Label != "Finish" || p.Map[1].Subtitle != "Send response" || p.Map[1].Parent != 0 {
 			t.Errorf("map: %+v", p)
 		}
 	})

@@ -22,14 +22,14 @@ type Trail struct {
 
 // Step is one stop on a trail.
 type Step struct {
-	Title    string
-	N        int // 1-based position in the trail
-	Buf      *Buffer
-	at       *anchor // start of the step's line
-	end      *anchor // end of a range's last line; nil for one line
-	Note     string
-	Thread   []Comment
-	Question bool // a user question outside the original steps
+	Title, Subtitle string
+	N               int // 1-based position in the trail
+	Buf             *Buffer
+	at              *anchor // start of the step's line
+	end             *anchor // end of a range's last line; nil for one line
+	Note            string
+	Thread          []Comment
+	Question        bool // a user question outside the original steps
 
 	// In a review:
 	Lines    int      // the lines of new text from the step's line
@@ -45,11 +45,11 @@ type Step struct {
 
 // StepInput is a step as an agent describes it.
 type StepInput struct {
-	ID, Parent, Title string
-	Path              string // absolute
-	Line              int    // 1-based
-	End               int    // 1-based last line of a range; 0 for just Line
-	Note              string
+	ID, Parent, Title, Subtitle string
+	Path                        string // absolute
+	Line                        int    // 1-based
+	End                         int    // 1-based last line of a range; 0 for just Line
+	Note                        string
 }
 
 // Line returns the step's current 0-based line.
@@ -108,7 +108,7 @@ func (e *Editor) newTrail(agent, title string, steps []StepInput) (*Trail, error
 			return nil, err
 		}
 		line := min(max(in.Line-1, 0), b.Text.LineCount()-1)
-		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note, Title: oneLine(in.Title)}
+		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note, Title: oneLine(in.Title), Subtitle: oneLine(in.Subtitle)}
 		last := b.Text.LineCount() - 1
 		if last > 0 && b.Text.LineStart(last) == b.Text.Len() {
 			last-- // not the empty line after a final newline

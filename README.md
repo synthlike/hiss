@@ -47,7 +47,8 @@ Open `space t` to see the trail. Press `m` to switch between a list and a
 map. Ask the agent to map a flow with branches and hiss opens the map first.
 A flat trail draws a single path in reading order. In the map, use `j` and
 `k` to move, `h` and `l` to fold and unfold, and Enter to jump to code.
-Return with `space t`. In the list, press `/` to start a filter with `m`.
+Return with `space t`. Press `s` in the map to hide or show short subtitles
+when the agent supplies them. In the list, press `/` to start a filter with `m`.
 
 Press `#` on any line or selection to ask a question. On a trail step, this
 continues the discussion there. **Pending** means the agent hasn't collected

@@ -12,9 +12,10 @@ import (
 
 type StepIn struct {
 	NoteIn
-	ID     string `json:"id,omitempty" jsonschema:"unique step ID for linking children"`
-	Parent string `json:"parent,omitempty" jsonschema:"ID of the parent step in the map"`
-	Title  string `json:"title,omitempty" jsonschema:"short label for the map"`
+	ID       string `json:"id,omitempty" jsonschema:"unique step ID for linking children"`
+	Parent   string `json:"parent,omitempty" jsonschema:"ID of the parent step in the map"`
+	Title    string `json:"title,omitempty" jsonschema:"short label for the map"`
+	Subtitle string `json:"subtitle,omitempty" jsonschema:"optional one-line description below the map label; keep details in note"`
 }
 
 type NoteIn struct {
@@ -65,7 +66,7 @@ func showTrail(ed *core.Editor, agent string, in ShowTrailIn) (ShowTrailOut, err
 			missing = append(missing, s.Path)
 			continue
 		}
-		steps = append(steps, core.StepInput{Path: p, Line: max(s.Line, 1), End: s.End, Note: s.Note, ID: s.ID, Parent: s.Parent, Title: s.Title})
+		steps = append(steps, core.StepInput{Path: p, Line: max(s.Line, 1), End: s.End, Note: s.Note, ID: s.ID, Parent: s.Parent, Title: s.Title, Subtitle: s.Subtitle})
 	}
 	if len(missing) > 0 {
 		return ShowTrailOut{}, fmt.Errorf("these paths don't exist: %s", strings.Join(missing, ", "))

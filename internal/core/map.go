@@ -6,12 +6,12 @@ import (
 
 // All indices refer to reading order, independent of display order.
 type trailView struct {
-	parent        []int
-	children      [][]int
-	roots         []int
-	folded        []bool
-	diagram       bool
-	selected, top int
+	parent                 []int
+	children               [][]int
+	roots                  []int
+	folded                 []bool
+	diagram, hideSubtitles bool
+	selected, top          int
 }
 
 func (v *trailView) build(steps []StepInput) error {
@@ -71,10 +71,10 @@ func (p *Picker) HasMap() bool { return p.trail != nil }
 
 // MapNode is a visible stop. Parent indexes the visible nodes, or -1 for roots.
 type MapNode struct {
-	Label, Location      string
-	Parent               int
-	Branch, Last, Folded bool
-	Step                 int
+	Label, Subtitle, Location string
+	Parent                    int
+	Branch, Last, Folded      bool
+	Step                      int
 }
 
 func (p *Picker) showMap(selected int) {
@@ -101,7 +101,14 @@ func (p *Picker) showMap(selected int) {
 			if i == selected {
 				p.Selected = pos
 			}
-			p.Map = append(p.Map, MapNode{Label: label, Location: loc, Parent: parent, Branch: len(group) > 1, Last: j == len(group)-1, Folded: v.folded[i], Step: i})
+			node := MapNode{
+				Label: label, Location: loc, Parent: parent, Step: i,
+				Branch: len(group) > 1, Last: j == len(group)-1, Folded: v.folded[i],
+			}
+			if !v.hideSubtitles {
+				node.Subtitle = s.Subtitle
+			}
+			p.Map = append(p.Map, node)
 			if !v.folded[i] {
 				walk(v.children[i], pos)
 			}
@@ -111,9 +118,9 @@ func (p *Picker) showMap(selected int) {
 }
 
 // MapTop keeps the viewport stable across visits and terminal resizes.
-func (p *Picker) MapTop(row, total, height int) int {
+func (p *Picker) MapTop(row, last, total, height int) int {
 	v := &p.trail.view
-	v.top = max(0, min(v.top, row, total-height), row-height+1)
+	v.top = max(0, min(v.top, row, total-height), min(row, last-height+1))
 	return v.top
 }
 
@@ -145,6 +152,9 @@ func (e *Editor) trailKey(k string) bool {
 	}
 	i := p.Map[p.Selected].Step
 	switch k {
+	case "s":
+		v.hideSubtitles = !v.hideSubtitles
+		p.showMap(i)
 	case "m":
 		v.diagram = false
 		p.Map = nil

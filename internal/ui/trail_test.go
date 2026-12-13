@@ -89,9 +89,64 @@ func TestDrawTrailMap(t *testing.T) {
 			t.Errorf("row %d: %q, want %q", y, g.row(y), want)
 		}
 	}
+	for y, row := range g.styles {
+		if y == 7 { // selected node
+			continue
+		}
+		for x, st := range row {
+			if st.GetBackground() != styleText.GetBackground() {
+				t.Fatalf("unexpected map background at (%d,%d)", x, y)
+			}
+		}
+	}
 	g = newGrid(35, 5)
 	Draw(g, e)
 	if !strings.Contains(g.row(3), "Rollback batch") {
 		t.Errorf("scrolled selection: %q", g.row(3))
+	}
+}
+
+func TestMapSubtitles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flow.go")
+	if err := os.WriteFile(path, []byte("a\nb\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := core.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.New(b)
+	e.Resize(50, 8)
+	if err := e.ShowTrail("agent", "flow", []core.StepInput{
+		{Path: path, ID: "a", Title: "Run", Subtitle: "Event\nloop"},
+		{Path: path, Parent: "a", Title: "Draw", Subtitle: "Render frame", Line: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.HandleKey("space")
+	e.HandleKey("t")
+	g := newGrid(50, 8)
+	Draw(g, e)
+	if !strings.Contains(g.row(2), "Event loop") || g.styles[2][13] != styleDim || !strings.Contains(g.row(3), "│") || !strings.Contains(g.row(4), "▼") {
+		t.Fatal("subtitle overlaps connector or has wrong style")
+	}
+	e.HandleKey("j")
+	g = newGrid(50, 5)
+	Draw(g, e)
+	if !strings.Contains(g.row(2), "Draw") || !strings.Contains(g.row(3), "Render frame") {
+		t.Fatal("selected subtitle scrolled out of view")
+	}
+	for _, k := range []string{"s", "enter", "space", "t"} {
+		e.HandleKey(k)
+	}
+	g = newGrid(50, 8)
+	Draw(g, e)
+	if e.Picker.Selected != 1 || !strings.Contains(g.row(4), "Draw") || !strings.Contains(g.row(2), "│") {
+		t.Fatal("compact view or selection lost")
+	}
+	e.HandleKey("s")
+	Draw(g, e)
+	if !strings.Contains(g.row(6), "Render frame") {
+		t.Fatal("subtitle not restored")
 	}
 }
