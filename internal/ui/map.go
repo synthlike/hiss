@@ -8,19 +8,33 @@ import (
 	"github.com/synthlike/hiss/internal/core"
 )
 
-func drawMap(s Screen, w, h int, p *core.Picker) {
+func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 	for y := 0; y < h; y++ {
 		fill(s, 0, y, w, styleText)
 	}
 	if h < 3 || w < 2 {
 		return
 	}
+	width, height := w, h
+	step := p.MapStep()
+	progress := p.ReviewProgress()
 	hint := "j/k move · h/l fold · s subtitles · enter open"
 	header := hint + "   " + p.Title
 	footer := p.Map[p.Selected].Location
-	if p.Split(w, h) {
+	if p.StackDiff(w, h) {
+		cut := max(4, h*2/5)
+		drawDiff(s, 0, cut, w, h, p)
+		h = cut
+	} else if p.Split(w, h) && step != nil {
 		split := core.MapWidth(w)
-		drawPreview(s, split, w, h, p)
+		if step.IsHunk() {
+			for y := 0; y < h; y++ {
+				s.Put(split, y, "│", styleDim)
+			}
+			drawDiff(s, split+1, 0, w, h, p)
+		} else {
+			drawPreview(s, split, w, h, p)
+		}
 		w = split
 		header = "j/k move · h/l fold · s subtitles"
 		footer = p.Title
@@ -30,6 +44,22 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 	} else if w >= 96 {
 		header = hint + " · p preview   " + p.Title
 	}
+	if progress != "" {
+		header = progress + " · " + p.Title
+		footer = "j/k move · h/l fold · enter open"
+		if step != nil && step.IsHunk() {
+			footer = "+ keep · - reject · # comment"
+			if step.Verdict != "" {
+				footer = string(step.Verdict) + " · # comment · enter open"
+			}
+			if !p.Split(width, height) && !p.StackDiff(width, height) {
+				footer = "p preview · " + p.Map[p.Selected].Location
+			}
+		}
+		if step == nil {
+			footer = "l expand · j/k move"
+		}
+	}
 	drawText(s, 1, 0, w, header, 0, style(styleDim))
 	type point struct{ x, y, axis, left, last int }
 	points := make([]point, len(p.Map))
@@ -37,7 +67,7 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 	row := 0
 	for i, n := range p.Map {
 		axis := min(13, w/3)
-		if w < 50 {
+		if w < 50 || n.Heading {
 			axis = min(5, w/3)
 		}
 		x, left := 1, 1
@@ -50,14 +80,14 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 			if n.Parent < 0 {
 				axis = 1
 			}
-			if n.Parent == i-1 && i > 0 {
+			if n.Parent == i-1 && i > 0 && !p.Map[n.Parent].Heading {
 				row++
 			}
 			x = min(axis+4, max(1, w-16))
 			left = x
 			axis = min(x+half, max(x, w-10))
 			// In a narrow pane spend columns on labels, not indentation.
-			if w < 50 {
+			if w < 50 || n.Heading {
 				axis = x
 			}
 		} else {
@@ -123,17 +153,95 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 			continue
 		}
 		st := styleText
+		if n.Heading {
+			st = styleAgentNote.Bold(true)
+		}
+		if n.Verdict == core.Accepted {
+			st = styleAdded
+		}
+		if n.Verdict == core.Rejected {
+			st = styleRemoved
+		}
 		if i == p.Selected {
 			st = styleSel
 		}
 		label := n.Label
+		if n.Hunk {
+			mark := "○ "
+			if n.Verdict == core.Accepted {
+				mark = "✓ "
+			}
+			if n.Verdict == core.Rejected {
+				mark = "✗ "
+			}
+			label = mark + label
+		}
 		if n.Folded {
 			label = "▸ " + label
 		}
 		drawText(s, pt.x, y, w, label, 0, style(st))
 	}
-	i := p.Map[p.Selected].Step
-	drawText(s, 1, h-1, w, fmt.Sprintf("%d/%d  %s", i+1, len(p.Items), footer), 0, style(styleText))
+	if progress == "" {
+		if i := p.Map[p.Selected].Step; i >= 0 {
+			footer = fmt.Sprintf("%d/%d  %s", i+1, len(p.Items), footer)
+		} else {
+			footer = "l expand"
+		}
+	}
+	drawText(s, 1, h-1, w, footer, 0, style(styleText))
+	if p.Prompt != "" || msg != "" {
+		if p.Prompt != "" {
+			label := "Comment"
+			if p.Prompt == "-" {
+				label = "Reject and restore · reason (optional)"
+			}
+			msg = label + " > " + p.Input + "▏"
+			if r := []rune(msg); len(r) > width-1 {
+				msg = string(r[len(r)-width+1:])
+			}
+		}
+		fill(s, 0, height-1, width, styleText)
+		drawText(s, 1, height-1, width, msg, 0, style(styleYourNote))
+	}
+}
+
+func drawDiff(s Screen, x, y, w, h int, p *core.Picker) {
+	step := p.MapStep()
+	title := fmt.Sprintf("#%d  %s", step.N, p.Map[p.Selected].Location)
+	if step.Verdict != "" {
+		title += " · " + string(step.Verdict)
+		if step.Verdict == core.Rejected && !step.Reverted {
+			title += " (not restored)"
+		}
+	}
+	drawText(s, x+1, y, w, title, 0, style(styleText.Bold(true)))
+	rows := h - y - 2
+	lines := p.DiffLines(max(1, w-x-4))
+	top := p.DiffTop(len(lines), rows)
+	for i, line := range lines[top:min(top+rows, len(lines))] {
+		st := styleText
+		switch line.Mark {
+		case "+":
+			st = styleAdded
+		case "-":
+			st = styleRemoved
+		case "▸":
+			st = styleAgentNote
+		case "┆":
+			st = styleYourNote
+		}
+		drawText(s, x+1, y+1+i, w, line.Mark+" "+line.Text, 0, style(st))
+	}
+	hint := "tab scroll · p hide · n notes · enter open"
+	st := styleDim
+	if p.PreviewFocus {
+		hint = "j/k scroll · tab map · enter open"
+		st = styleAgentNote
+	}
+	if len(lines) > rows {
+		hint = fmt.Sprintf("%d/%d · %s", top+rows, len(lines), hint)
+	}
+	drawText(s, x+1, h-1, w, hint, 0, style(st))
 }
 
 // drawPreview reads the anchored buffer directly. Browsing never switches the

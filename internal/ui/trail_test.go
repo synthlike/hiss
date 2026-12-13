@@ -2,6 +2,7 @@ package ui
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -293,4 +294,62 @@ func TestPreviewNote(t *testing.T) {
 	if !strings.Contains(g.row(1), strings.Repeat("x", 57)) || !strings.Contains(g.row(2), "wrap") {
 		t.Fatal("cannot read beginning of note")
 	}
+}
+
+func TestMixedMapPreview(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "price.go")
+	write := func(src string) {
+		if err := os.WriteFile(path, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package price\nvar price = 3\n")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "price.go"}, {"commit", "-qm", "first"}} {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	write("package price\nvar price = 4\n")
+	e := core.New(core.Scratch())
+	e.Root = dir
+	e.Resize(108, 15)
+	_, _, err := e.ShowReview("agent", "price", "", nil, []core.StepInput{
+		{Path: path, Context: true, Line: 1, Title: "Package", Group: "Price"},
+		{Path: path, Line: 2, Title: "Raise price", Group: "Price", Note: "Check the price."},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := newGrid(108, 15)
+	draw := func(keys ...string) string {
+		for _, k := range keys {
+			e.HandleKey(k)
+		}
+		Draw(g, e)
+		var rows []string
+		for i := range g.h {
+			rows = append(rows, g.row(i))
+		}
+		return strings.Join(rows, "\n")
+	}
+	check := func(screen string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(screen, w) {
+				t.Fatalf("missing %q in\n%s", w, screen)
+			}
+		}
+	}
+	check(draw("space", "m"), "package price", "0/1 reviewed")
+	check(draw("j"), "- var price = 3", "+ var price = 4", "Check the price.")
+	check(draw("#", "w", "h", "y", "enter", "tab"), "pending", "why", "j/k scroll")
+	check(draw("tab", "-"), "Reject and restore")
+	check(draw("esc", "h"), "▸ Price")
+	e.Resize(72, 16)
+	g = newGrid(72, 16)
+	check(draw("l", "j"), "+ var price = 4", "- var price = 3")
+	check(draw("+"), "1/1 reviewed", "✓ Raise price", "finished")
 }

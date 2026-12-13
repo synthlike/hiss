@@ -57,6 +57,10 @@ diff --git c.go c.go
 			old: []string{"x", "same"}, new: []string{"y", "same", "z"}},
 		{path: "all of it.go", line: 1, removed: []string{"x"}, start: 1, old: []string{"x"}},
 	}
+	patches := []string{"-old one\n-old two\n+new one\n+new two\n+new three", "--- a removed comment, not a header", "+++ an added line, not a header\n+last\n\\ No newline at end of file", "-x\n+y\n same\n+z", "-x"}
+	for i := range want {
+		want[i].patch = strings.Split(patches[i], "\n")
+	}
 	if !reflect.DeepEqual(got, want) || len(deleted) != 1 {
 		t.Errorf("deleted %v, hunks\n got %+v\nwant %+v", deleted, got, want)
 	}
@@ -220,8 +224,12 @@ func TestReviewCommentsReachTheAgent(t *testing.T) {
 	os.WriteFile(filepath.Join(e.Root, "a.txt"), []byte("ONE\n"+tenLines[4:]), 0o600)
 	e.review("")
 	e.comment("why?")
-	if e.Msg != "commented on step 1; no agent is here to see it" {
+	if e.Msg != "commented on step 1" {
 		t.Errorf("msg %q", e.Msg)
+	}
+	// A stdio client can collect comments without a session ID.
+	if ds := e.TakeNews().Comments; len(ds) != 1 || ds[0].Text != "why?" {
+		t.Fatalf("sessionless delivery: %+v", ds)
 	}
 	turn(e, "s")
 	e.review("")
@@ -464,5 +472,109 @@ func TestReviewOmissions(t *testing.T) {
 	e.finishReview("")
 	if _, _, err := e.ShowReview("agent", "a", "", []string{filepath.Join(e.Root, "a.txt")}, nil); err != nil || e.trail.Omitted != "" {
 		t.Fatal(err, e.trail.Omitted)
+	}
+}
+
+func TestMixedTrailMap(t *testing.T) {
+	e, _, _ := gitRepo(t)
+	e.Resize(108, 20)
+	path := filepath.Join(e.Root, "a.txt")
+	if err := os.WriteFile(path, []byte("ONE\n"+tenLines[4:]+"eleven\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	turn(e, "s")
+	count, miss, err := e.ShowReview("agent", "numbers", "", nil, []StepInput{
+		{Path: path, Line: 11, Title: "Append", Group: "Numbers/Write", Note: "add eleven"},
+		{Path: path, Line: 4, End: 6, Title: "Read", Context: true, Group: "Numbers/Read", Note: "unchanged"},
+		{Path: path, Line: 11, Group: "Duplicate", Note: "same change"},
+	})
+	if err != nil || count != 2 || miss != 0 {
+		t.Fatalf("review %d/%d: %v", count, miss, err)
+	}
+	tr := e.Trail()
+	if len(tr.Steps) != 3 || tr.Steps[0].Note != "+1 -0: add eleven; same change" || tr.Steps[1].IsHunk() || !tr.Steps[2].IsHunk() {
+		t.Fatalf("wrong step order: %+v", tr.Steps)
+	}
+	before := e.Sel
+	keys(e, "space m")
+	p := e.Picker
+	if p.MapStep() != tr.Steps[0] || p.ReviewProgress() != "0/2 reviewed" {
+		t.Fatal("wrong selection or count")
+	}
+	seen := map[int]int{}
+	for _, n := range p.Map {
+		if !n.Heading {
+			seen[n.Step]++
+		}
+	}
+	for i := range tr.Steps {
+		if seen[i] != 1 {
+			t.Fatalf("step %d appears %d times", i, seen[i])
+		}
+	}
+	keys(e, "h +")
+	if p.MapStep() != nil || tr.Steps[0].Verdict != "" {
+		t.Fatal("group accepted")
+	}
+	keys(e, "l j + - # w h y enter")
+	if p.MapStep() != tr.Steps[1] || p.MapStep().Verdict != "" || len(p.MapStep().Thread) != 1 {
+		t.Fatal("context action")
+	}
+	ds := sessionComments(e, "s")
+	if len(ds) != 1 || ds[0].Step != tr.Steps[1] || ds[0].Text != "why" {
+		t.Fatalf("comments %+v", ds)
+	}
+	keys(e, "k +")
+	if tr.Steps[0].Verdict != Accepted || p.MapStep() != tr.Steps[2] || e.Sel != before {
+		t.Fatal("accept moved cursor or picked context")
+	}
+	keys(e, "- x esc")
+	if p.MapStep().Verdict != "" {
+		t.Fatal("cancel rejected hunk")
+	}
+	keys(e, "- n o enter")
+	if fileText(t, path) != tenLines+"eleven\n" || !tr.finished || p.ReviewProgress() != "2/2 reviewed · finished" {
+		t.Fatalf("finish %s: %s", p.ReviewProgress(), fileText(t, path))
+	}
+	if p.MapStep().Reason != "no" || !p.MapStep().Reverted {
+		t.Fatal("missing reason")
+	}
+	keys(e, "esc space t")
+	if e.Picker.Selected != 2 || len(e.Picker.Items) != 3 {
+		t.Fatal("list lost step identity")
+	}
+	keys(e, "esc [ s")
+	if e.trail.current != 2 {
+		t.Fatal("preview moved the step in code")
+	}
+}
+
+func TestReviewMapRejectChangedHunk(t *testing.T) {
+	e, path := changed(t)
+	keys(e, "space m")
+	if e.Picker.Map[0].Label != "a.txt  0/2" {
+		t.Fatalf("missing file group: %+v", e.Picker.Map)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(fileText(t, path), "TWO", "outside", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	keys(e, "- enter")
+	if e.trail.Steps[0].Reverted || !strings.Contains(fileText(t, path), "outside") || !strings.Contains(e.Msg, "changed since") {
+		t.Fatal("lost external edit")
+	}
+	keys(e, "k")
+	if got := strings.Join(e.Picker.MapStep().Patch, "\n"); got != "-two\n+TWO\n+more" {
+		t.Fatalf("original diff: %q", got)
+	}
+}
+
+func TestMapQuestionAfterTrail(t *testing.T) {
+	e := newEditor(t, "a\nb\n")
+	if err := e.ShowTrail("agent", "flow", []StepInput{{Path: e.Buf.Path, Line: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	keys(e, "j # a enter space m j")
+	if s := e.Picker.MapStep(); s == nil || !s.Question {
+		t.Fatal("question not reachable")
 	}
 }

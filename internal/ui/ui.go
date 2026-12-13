@@ -144,7 +144,7 @@ var keyNames = map[tcell.Key]string{
 func Draw(s Screen, ed *core.Editor) {
 	w, h := s.Size()
 	if ed.Picker != nil && ed.Picker.Map != nil {
-		drawMap(s, w, h, ed.Picker)
+		drawMap(s, w, h, ed.Picker, ed.Msg)
 		return
 	}
 	t := ed.Buf.Text

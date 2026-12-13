@@ -83,11 +83,12 @@ func (e *Editor) comment(text string) {
 		e.Msg = "open a file to ask about code"
 		return
 	}
+	e.commentOn(s, text)
+}
+
+func (e *Editor) commentOn(s *Step, text string) {
 	s.Thread = append(s.Thread, Comment{Author: You, Text: text})
-	e.Msg = fmt.Sprintf("commented on step %d; awaiting pickup", s.N)
-	if e.trail.Session == "" {
-		e.Msg = fmt.Sprintf("commented on step %d; no agent is here to see it", s.N)
-	}
+	e.Msg = fmt.Sprintf("commented on step %d", s.N)
 }
 
 // threadLines wraps a thread to width columns, each comment led by its author.

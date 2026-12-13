@@ -34,6 +34,7 @@ type diffHunk struct {
 	line    int // 1-based: its first added line, or the one above what it removed
 	lines   int // lines from there to its last added line; 0 if it adds none
 	added   int
+	patch   []string // original unified diff, including context between edits
 	removed []string
 
 	start    int      // 1-based: where the changed lines begin
@@ -94,6 +95,7 @@ func parseDiff(diff string) (hunks []diffHunk, deleted []string) {
 			at++ // git gives the line before an empty range
 		}
 		h := diffHunk{path: path, created: created}
+		body := i
 		firstAdd, lastAdd, removedAt := 0, 0, 0
 		var between []string // unchanged lines since the last change
 		changed := func() {
@@ -134,6 +136,10 @@ func parseDiff(diff string) (hunks []diffHunk, deleted []string) {
 				newLeft--
 			}
 		}
+		if i < len(lines) && strings.HasPrefix(lines[i], "\\") {
+			i++
+		}
+		h.patch = lines[body:i:i]
 		if firstAdd > 0 {
 			h.line, h.lines = firstAdd, lastAdd-firstAdd+1
 		} else {
@@ -208,16 +214,29 @@ func (r *reviewScope) covers(path string) bool {
 
 // noteFor returns the notes for hunk h of the file at path, and marks them
 // used: those on a line of the hunk, or on a range overlapping it.
-func (r *reviewScope) noteFor(path string, h diffHunk, used map[int]bool) string {
+func (r *reviewScope) noteFor(path string, h diffHunk, used map[int]bool) (note, group, title string, order int) {
+	order = len(r.Notes)
 	var notes []string
 	for i, n := range r.Notes {
+		if n.Context {
+			continue
+		}
 		lo, hi := n.Line, max(n.End, n.Line)
 		if n.Path == path && (lo <= h.line && h.line <= hi || h.start <= hi && lo < h.start+len(h.new)) {
-			notes = append(notes, n.Note)
+			order = min(order, i)
+			if n.Note != "" {
+				notes = append(notes, n.Note)
+			}
+			if group == "" {
+				group = oneLine(n.Group)
+			}
+			if title == "" {
+				title = oneLine(n.Title)
+			}
 			used[i] = true
 		}
 	}
-	return strings.Join(notes, "; ")
+	return strings.Join(notes, "; "), group, title, order
 }
 
 // reviewDiffOf returns the diff of r.Rev and a title for it.
@@ -277,6 +296,8 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, unmatched int, err error
 	countFiles(deleted, "deleted")
 	var steps []StepInput
 	var kept []diffHunk
+	var order []int
+	mixed := false
 	used := map[int]bool{}
 	missing, over := 0, 0
 	for _, h := range hunks {
@@ -293,10 +314,13 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, unmatched int, err error
 			continue
 		}
 		note := fmt.Sprintf("+%d -%d", h.added, len(h.removed))
-		if n := r.noteFor(path, h, used); n != "" {
+		n, group, label, rank := r.noteFor(path, h, used)
+		order = append(order, rank)
+		mixed = mixed || group != ""
+		if n != "" {
 			note += ": " + n
 		}
-		steps = append(steps, StepInput{Path: path, Line: h.line, Note: note})
+		steps = append(steps, StepInput{Path: path, Line: h.line, Note: note, Group: group, Title: label})
 		kept = append(kept, h)
 	}
 	if missing > 0 {
@@ -311,14 +335,27 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, unmatched int, err error
 		}
 		return nil, 0, errors.New("nothing to review in " + title)
 	}
+	for i, n := range r.Notes {
+		if n.Context {
+			if len(steps) >= maxReviewSteps {
+				return nil, 0, fmt.Errorf("too many steps including context (limit %d)", maxReviewSteps)
+			}
+			if _, err := os.Stat(n.Path); err != nil && e.Find(n.Path) == nil {
+				return nil, 0, fmt.Errorf("context: %w", err)
+			}
+			mixed = true
+			order = append(order, i)
+			steps = append(steps, n)
+			used[i] = true
+		}
+	}
 	if r.Title != "" {
 		title = r.Title
 	}
 	if t, err = e.newTrail(r.Agent, title, steps); err != nil {
 		return nil, 0, err
 	}
-	t.review = true
-	t.hunks = len(steps)
+	t.hunks = len(kept)
 	s := e.Caller()
 	if ss := e.Sessions(); s == nil && len(ss) > 0 {
 		s = ss[0]
@@ -326,12 +363,21 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, unmatched int, err error
 	if s != nil {
 		t.Session = s.ID
 	}
-	for i, s := range t.Steps {
+	for i, s := range t.Steps[:t.hunks] {
 		h := kept[i]
+		s.Patch = h.patch
 		s.Lines, s.Removed = h.lines, h.removed
 		s.Offset, s.Old, s.New, s.OldNoEOL, s.Created = h.start-h.line, h.old, h.new, h.oldNoEOL, h.created
 		if n := len(s.Removed) - maxRemoved; n > 0 {
 			s.Removed = append(s.Removed[:maxRemoved:maxRemoved], fmt.Sprintf("… %d more", n))
+		}
+	}
+	// Keep legacy reviews in Git order. A structured walkthrough follows
+	// the first matching note, with every unannotated hunk still present.
+	if mixed {
+		slices.SortStableFunc(t.Steps, func(a, b *Step) int { return order[a.N-1] - order[b.N-1] })
+		for i, s := range t.Steps {
+			s.N = i + 1
 		}
 	}
 	if len(omitted) > 0 {
@@ -381,13 +427,13 @@ func (e *Editor) ShowReview(agent, title, rev string, paths []string, notes []St
 		e.goToStep(0)
 		e.scroll()
 	}
-	return len(t.Steps), unmatched, nil
+	return t.hunks, unmatched, nil
 }
 
 // ReviewLines returns the lines of the visible buffer that undecided review
 // hunks added, drawn as added text.
 func (e *Editor) ReviewLines() map[int]bool {
-	if e.trail == nil || !e.trail.review {
+	if e.trail == nil || e.trail.hunks == 0 {
 		return nil
 	}
 	lines := map[int]bool{}
@@ -423,11 +469,11 @@ func (e *Editor) startReject() {
 
 // reviewStep returns the review's hunk under the cursor, or nil.
 func (e *Editor) reviewStep() *Step {
-	if e.trail == nil || !e.trail.review {
+	if e.trail == nil || e.trail.hunks == 0 {
 		return nil
 	}
 	s := e.stepAtCursor()
-	if s != nil && s.Question {
+	if s != nil && !s.IsHunk() {
 		return nil
 	}
 	return s
@@ -435,14 +481,43 @@ func (e *Editor) reviewStep() *Step {
 
 // decideStep accepts or rejects a review's hunk and goes to the next open one.
 func (e *Editor) decideStep(s *Step, accept bool, reason string) {
+	if !e.recordVerdict(s, accept, reason) {
+		return
+	}
+	t := e.trail
+	msg := e.Msg
+	if next := t.nextPending(s); next != nil {
+		e.goToStep(next.N - 1)
+		e.Msg = msg
+		return
+	}
+	e.finishReview("")
+	e.Msg = msg + "; " + e.Msg
+}
+
+func (t *Trail) nextPending(s *Step) *Step {
+	for i := range t.Steps {
+		n := t.Steps[(s.N+i)%len(t.Steps)]
+		if n.IsHunk() && n.Verdict == "" {
+			return n
+		}
+	}
+	return nil
+}
+
+// recordVerdict changes only the chosen hunk. The caller owns navigation.
+func (e *Editor) recordVerdict(s *Step, accept bool, reason string) bool {
 	t := e.trail
 	switch {
+	case !s.IsHunk():
+		e.Msg = "no change on this step"
+		return false
 	case t.finished:
 		e.Msg = "this review is finished"
-		return
+		return false
 	case s.Verdict != "":
 		e.Msg = fmt.Sprintf("hunk %d is already %s", s.N, s.Verdict)
-		return
+		return false
 	}
 	s.Lines = 0
 	if accept {
@@ -464,16 +539,7 @@ func (e *Editor) decideStep(s *Step, accept bool, reason string) {
 		}
 		s.Thread = append(s.Thread, Comment{Author: You, Text: tell})
 	}
-	msg := e.Msg
-	for i := range t.hunks {
-		if n := (s.N + i) % t.hunks; t.Steps[n].Verdict == "" {
-			e.goToStep(n)
-			e.Msg = msg
-			return
-		}
-	}
-	e.finishReview("")
-	e.Msg = msg + "; " + e.Msg
+	return true
 }
 
 // revertHunk puts s's old lines back in place of its new ones, if those are
@@ -523,7 +589,7 @@ func (e *Editor) revertHunk(s *Step) bool {
 func (e *Editor) finishReview(summary string) {
 	t := e.trail
 	switch {
-	case t == nil || !t.review:
+	case t == nil || t.hunks == 0:
 		e.Msg = "no review to finish"
 		return
 	case t.finished:

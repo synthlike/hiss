@@ -83,4 +83,18 @@ func TestShowReview(t *testing.T) {
 	if !res.IsError || !strings.Contains(text(res), "isn't a revision") {
 		t.Errorf("bad rev: %q", text(res))
 	}
+	res = call(t, cs, "show_review", map[string]any{"title": "mixed", "notes": []map[string]any{
+		{"path": "main.go", "line": 1, "title": "Start", "context": true, "group": "Entry"},
+		{"path": "other.go", "line": 1, "title": "Rename", "group": "Entry/Package"},
+	}})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	onEditor(reqs, func(ed *core.Editor) {
+		steps := ed.Trail().Steps
+		if len(steps) != 2 || steps[0].IsHunk() || steps[0].Group != "Entry" || steps[1].Title != "Rename" || !steps[1].IsHunk() {
+			t.Errorf("mixed steps: %+v", steps)
+		}
+	})
+
 }

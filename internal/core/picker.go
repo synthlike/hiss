@@ -18,6 +18,7 @@ type PickItem struct {
 // Picker is a fuzzy-filtered list shown over the editor. Typing filters it,
 // up/down move, enter runs the selected item, esc closes it.
 type Picker struct {
+	Prompt, Input string
 	trail         *Trail
 	PreviewFocus  bool
 	previewOffset int
@@ -87,6 +88,7 @@ func fuzzy(query, s string) (score int, ok bool) {
 
 func (e *Editor) pickerKey(k string) {
 	p := e.Picker
+
 	if p.Map != nil {
 		e.trailKey(k)
 		return

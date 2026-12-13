@@ -5,17 +5,15 @@ import (
 	"strings"
 )
 
-// Trail is an ordered walk through code that an agent shares: each step points
-// at a line or a range of lines and explains it. Steps are anchored to the text, so they move with
-// edits, and the user can comment on a step to ask for more.
+// Trail is an ordered walk through anchored code locations and Git hunks.
+// The list, map and inline discussions all refer to the same step numbers.
 type Trail struct {
 	view                  trailView
 	Agent, Session, Title string
 	Steps                 []*Step
-	hunks                 int    // original review steps, before user questions
+	hunks                 int    // number of steps carrying a diff
 	Omitted               string // files or hunks left out of a review
 	current               int    // index of the step last visited, -1 before the first
-	review                bool   // a review of hunks; see review.go
 	finished, told        bool   // the review is over; the agent has its report
 	summary               string
 }
@@ -32,6 +30,8 @@ type Step struct {
 	Question        bool // a user question outside the original steps
 
 	// In a review:
+	Group    string
+	Patch    []string // original diff, retained even after a verdict
 	Lines    int      // the lines of new text from the step's line
 	Removed  []string // the lines they replaced, as drawn
 	Offset   int      // where the changed lines start, from the step's line
@@ -43,8 +43,13 @@ type Step struct {
 	Reverted bool     // rejecting it put the old text back
 }
 
+// IsHunk reports whether this stop carries a Git change to decide.
+func (s *Step) IsHunk() bool { return s.Patch != nil }
+
 // StepInput is a step as an agent describes it.
 type StepInput struct {
+	Context                     bool   // review note referring to unchanged code
+	Group                       string // optional review map group
 	ID, Parent, Title, Subtitle string
 	Path                        string // absolute
 	Line                        int    // 1-based
@@ -108,7 +113,7 @@ func (e *Editor) newTrail(agent, title string, steps []StepInput) (*Trail, error
 			return nil, err
 		}
 		line := min(max(in.Line-1, 0), b.Text.LineCount()-1)
-		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note, Title: oneLine(in.Title), Subtitle: oneLine(in.Subtitle)}
+		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note, Title: oneLine(in.Title), Subtitle: oneLine(in.Subtitle), Group: oneLine(in.Group)}
 		last := b.Text.LineCount() - 1
 		if last > 0 && b.Text.LineStart(last) == b.Text.Len() {
 			last-- // not the empty line after a final newline
@@ -145,7 +150,7 @@ func (e *Editor) trailBusy() string {
 	if t == nil {
 		return ""
 	}
-	if t.review && !t.finished {
+	if t.hunks > 0 && !t.finished {
 		return "unfinished review"
 	}
 	for _, s := range t.Steps {
@@ -236,6 +241,7 @@ func (e *Editor) openTrailPicker() {
 		return
 	}
 	p := &Picker{Title: t.Agent + ": " + t.Title}
+
 	if t.Omitted != "" {
 		p.Title += " · " + t.Omitted
 	}
@@ -251,7 +257,7 @@ func (e *Editor) openTrailPicker() {
 			Run: func(e *Editor) { e.goToStep(i) },
 		})
 	}
-	if !t.review && len(t.Steps) > 0 {
+	if len(t.Steps) > 0 {
 		p.trail = t
 		p.Selected = t.view.selected
 	}
@@ -283,7 +289,7 @@ func (e *Editor) goToStep(i int) {
 	e.setHead(s.Buf.Text.LineStart(line))
 	e.showLines(line, s.Last())
 	e.Msg = fmt.Sprintf("step %d/%d: %s", s.N, len(t.Steps), oneLine(s.Note))
-	if t.review && !s.Question && !t.finished && s.Verdict == "" {
+	if s.IsHunk() && !t.finished && s.Verdict == "" {
 		e.Msg += " (+ accept · - reject · # comment)"
 	}
 }
@@ -353,6 +359,13 @@ func (e *Editor) stepAtCursor() *Step {
 		return nil
 	}
 	l := e.line()
+	// A context range can overlap a hunk. Prefer the step we just opened.
+	if i := e.trail.current; i >= 0 && i < len(e.trail.Steps) {
+		s := e.trail.Steps[i]
+		if s.Buf == e.Buf && s.Line() <= l && l <= s.Last() {
+			return s
+		}
+	}
 	for _, s := range e.trail.Steps {
 		if s.Buf == e.Buf && s.Line() <= l && l <= s.Last() {
 			return s
@@ -400,7 +413,7 @@ func (e *Editor) TakeNews() News {
 		t.Session = id // its comments go to this agent from now on
 	}
 	n.Comments, n.Showing = e.trailDeliveries(), "trail"
-	if t.review {
+	if t.hunks > 0 {
 		n.Showing, n.Finished = "review", t.finished
 	}
 	return n
@@ -416,7 +429,7 @@ func (e *Editor) trailDeliveries() []Delivery {
 			if c := &s.Thread[i]; c.Author == You && !c.delivered {
 				c.delivered = true
 				d := Delivery{Step: s, Text: c.Text}
-				if t.review && !s.Question {
+				if t.hunks > 0 && !s.Question {
 					d.Review = t.Title
 				}
 				out = append(out, d)

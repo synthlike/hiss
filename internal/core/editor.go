@@ -103,7 +103,7 @@ func New(b *Buffer) *Editor {
 // Resize records the text area height and keeps the cursor visible.
 func (e *Editor) Resize(width, height int) {
 	e.Width, e.screen = width, height
-	if p := e.Picker; p != nil && !p.Split(width, height) {
+	if p := e.Picker; p != nil && !p.Split(width, height) && !p.StackDiff(width, height) {
 		p.PreviewFocus = false
 	}
 	e.scroll()
@@ -540,7 +540,7 @@ func (e *Editor) refresh(b *Buffer) {
 					p.Items[i].location = e.relName(b) + ":" + s.lines()
 				}
 			}
-			p.showMap(p.Map[p.Selected].Step)
+			p.showMap(p.Map[p.Selected].entry)
 		}
 	}
 }
@@ -598,7 +598,7 @@ func (e *Editor) moveCursor(b *Buffer, ed text.Edit) {
 func (e *Editor) RefreshVisible() {
 	e.runs.loaded = false
 	e.refresh(e.Buf)
-	if p := e.Picker; p != nil && p.Split(e.Width, e.screen) && p.MapStep().Buf != e.Buf {
+	if p := e.Picker; p != nil && p.Split(e.Width, e.screen) && p.MapStep() != nil && p.MapStep().Buf != e.Buf {
 		e.refresh(p.MapStep().Buf)
 	}
 }

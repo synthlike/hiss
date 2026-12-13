@@ -77,11 +77,18 @@ func showTrail(ed *core.Editor, agent string, in ShowTrailIn) (ShowTrailOut, err
 	return ShowTrailOut{Steps: len(steps)}, nil
 }
 
+type ReviewNoteIn struct {
+	Context bool `json:"context,omitempty" jsonschema:"true to show this code location as a separate read-only step instead of annotating a hunk"`
+	NoteIn
+	Group string `json:"group,omitempty" jsonschema:"optional review map group shared by related hunks across files; separate nested groups with /"`
+	Title string `json:"title,omitempty" jsonschema:"short label for this hunk in the review map"`
+}
+
 type ShowReviewIn struct {
-	Title string   `json:"title" jsonschema:"what the user is reviewing, e.g. 'retry logic for the importer'"`
-	Rev   string   `json:"rev,omitempty" jsonschema:"a commit or a range such as main..HEAD; by default uncommitted changes, or the last commit if there are none"`
-	Paths []string `json:"paths,omitempty" jsonschema:"files or directories to include; all of the change if empty"`
-	Notes []NoteIn `json:"notes,omitempty" jsonschema:"what to look at in particular: each note goes on the hunk holding its line, or on every hunk its range overlaps, in the file as it is now"`
+	Title string         `json:"title" jsonschema:"what the user is reviewing, e.g. 'retry logic for the importer'"`
+	Rev   string         `json:"rev,omitempty" jsonschema:"a commit or a range such as main..HEAD; by default uncommitted changes, or the last commit if there are none"`
+	Paths []string       `json:"paths,omitempty" jsonschema:"files or directories to include; all of the change if empty"`
+	Notes []ReviewNoteIn `json:"notes,omitempty" jsonschema:"what to look at in particular: each note goes on the hunk holding its line, or on every hunk its range overlaps, in the file as it is now"`
 }
 
 type ShowReviewOut struct {
@@ -117,10 +124,10 @@ func showReview(ed *core.Editor, agent string, in ShowReviewIn) (ShowReviewOut, 
 	}
 	var notes []core.StepInput
 	for i, n := range in.Notes {
-		if err := checkRange("note", i, n); err != nil {
+		if err := checkRange("note", i, n.NoteIn); err != nil {
 			return ShowReviewOut{}, err
 		}
-		notes = append(notes, core.StepInput{Path: resolve(ed, n.Path), Line: max(n.Line, 1), End: n.End, Note: n.Note})
+		notes = append(notes, core.StepInput{Path: resolve(ed, n.Path), Line: max(n.Line, 1), End: n.End, Note: n.Note, Group: n.Group, Title: n.Title, Context: n.Context})
 	}
 	hunks, unmatched, err := ed.ShowReview(agent, in.Title, in.Rev, paths, notes)
 	if err != nil {
@@ -132,7 +139,8 @@ func showReview(ed *core.Editor, agent string, in ShowReviewIn) (ShowReviewOut, 
 var showReviewTool = define(&mcp.Tool{
 	Name: "show_review",
 	Description: "Send the user changes that have landed to review, hunk by hunk: uncommitted changes, a commit or " +
-		"a range, narrowed to paths, with notes on what to look at. They accept, reject or comment on each hunk, and " +
+		"a range, narrowed to paths, with notes on what to look at. Use group and title on notes to organize hunks in the map (space m). Add context=true for a code step. " +
+		"With groups or context, note order guides the walk; remaining hunks follow. They accept, reject or comment on each hunk, and " +
 		"can finish early. A rejected hunk is reverted in the working tree. Answer comments with reply (step). " +
 		"Replaces any trail being shown.",
 }, showReview)

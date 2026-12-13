@@ -5,77 +5,119 @@ import (
 	"strings"
 )
 
-// All indices refer to reading order, independent of display order.
+// The map indexes the ordered steps. Group headings never get a step
+// number, so reorganizing a map cannot change a comment or a verdict.
+type branch struct {
+	step     int // -1 for a heading
+	name     string
+	parent   *branch
+	children []*branch
+	folded   bool
+}
+
+func (b *branch) add(child *branch) {
+	child.parent = b
+	b.children = append(b.children, child)
+}
+
+func (b *branch) group(name string) *branch {
+	for _, c := range b.children {
+		if c.step < 0 && c.name == name {
+			return c
+		}
+	}
+	c := &branch{step: -1, name: name}
+	b.add(c)
+	return c
+}
+
 type trailView struct {
-	parent                                []int
-	children                              [][]int
-	roots                                 []int
-	folded                                []bool
+	root                                  *branch
+	stops                                 []*branch // in reading order
 	hidePreview, hideSubtitles, hideNotes bool
 	selected, top                         int
 }
 
 func (v *trailView) build(steps []StepInput) error {
-	ids := map[string]int{}
+	v.root = &branch{step: -1}
+	ids := map[string]*branch{}
+	flat := true
 	for i, s := range steps {
-		if s.ID == "" {
-			continue
+		n := &branch{step: i}
+		v.stops = append(v.stops, n)
+		if s.Parent != "" {
+			flat = false
 		}
-		if _, ok := ids[s.ID]; ok {
-			return fmt.Errorf("duplicate step ID %q", s.ID)
+		if s.ID != "" {
+			if ids[s.ID] != nil {
+				return fmt.Errorf("duplicate step ID %q", s.ID)
+			}
+			ids[s.ID] = n
 		}
-		ids[s.ID] = i
 	}
-	v.parent = make([]int, len(steps))
-	v.children = make([][]int, len(steps))
-	v.folded = make([]bool, len(steps))
 	for i, s := range steps {
-		v.parent[i] = -1
-		if s.Parent == "" {
-			v.roots = append(v.roots, i)
-			continue
+		parent := v.root
+		if flat && i > 0 {
+			parent = v.stops[i-1]
+		} else if s.Parent != "" {
+			parent = ids[s.Parent]
+			if parent == nil {
+				return fmt.Errorf("step %d: unknown parent %q", i+1, s.Parent)
+			}
 		}
-		parent, ok := ids[s.Parent]
-		if !ok {
-			return fmt.Errorf("step %d: unknown parent %q", i+1, s.Parent)
-		}
-		v.parent[i] = parent
-		v.children[parent] = append(v.children[parent], i)
+		parent.add(v.stops[i])
 	}
-	if len(v.roots) == len(steps) && len(steps) > 0 {
-		v.roots = v.roots[:1]
-		for i := 1; i < len(steps); i++ {
-			v.parent[i] = i - 1
-			v.children[i-1] = []int{i}
-		}
-	}
-	// Each node has at most one parent, so cycles are unreachable from roots.
 	count := 0
-	var visit func(int)
-	visit = func(i int) {
-		count++
-		for _, j := range v.children[i] {
-			visit(j)
+	var visit func(*branch)
+	visit = func(b *branch) {
+		for _, c := range b.children {
+			count++
+			visit(c)
 		}
 	}
-	for _, i := range v.roots {
-		visit(i)
-	}
+	visit(v.root)
 	if count != len(steps) {
 		return fmt.Errorf("cycle in trail parents")
 	}
 	return nil
 }
 
+// Add any stops not already linked by show_trail, including questions
+// attached after the original walk and hunks discovered by Git.
 func (e *Editor) openTrailMap() {
-	if e.trail != nil && e.trail.review {
-		e.Msg = "use space t for review steps"
+	e.openTrailPicker()
+	p := e.Picker
+	if p == nil || p.trail == nil {
 		return
 	}
-	e.openTrailPicker()
-	if p := e.Picker; p != nil && p.trail != nil {
-		p.showMap(p.Selected)
+	if p.trail.hunks > 0 {
+		p.Title = p.trail.Title
+		if p.trail.Omitted != "" {
+			p.Title = p.trail.Omitted
+		}
 	}
+	v := &p.trail.view
+	if v.root == nil {
+		v.root = &branch{step: -1}
+	}
+	for len(v.stops) < len(p.trail.Steps) {
+		i := len(v.stops)
+		s := p.trail.Steps[i]
+		group := s.Group
+		if group == "" {
+			group = e.relName(s.Buf)
+		}
+		parent := v.root
+		for _, part := range strings.Split(group, "/") {
+			if part = strings.TrimSpace(part); part != "" {
+				parent = parent.group(part)
+			}
+		}
+		n := &branch{step: i}
+		parent.add(n)
+		v.stops = append(v.stops, n)
+	}
+	p.showMap(v.stops[p.Selected])
 }
 
 // Split leaves room for both the tree and a readable code column.
@@ -83,8 +125,17 @@ func (p *Picker) Split(w, h int) bool {
 	return len(p.Map) > 0 && w >= 96 && h >= 5 && !p.trail.view.hidePreview
 }
 
+// StackDiff keeps the change visible below the map in narrow terminals.
+func (p *Picker) StackDiff(w, h int) bool {
+	return len(p.Map) > 0 && p.Map[p.Selected].Hunk && w < 96 && h >= 9 && !p.trail.view.hidePreview
+}
+
 func (p *Picker) MapStep() *Step {
-	return p.trail.Steps[p.Map[p.Selected].Step]
+	i := p.Map[p.Selected].Step
+	if i < 0 {
+		return nil
+	}
+	return p.trail.Steps[i]
 }
 
 // MapWidth is the map column width when previewing code.
@@ -95,17 +146,22 @@ func MapWidth(w int) int { return min(w*2/5, 64) }
 // the range and can be read from the beginning by scrolling up.
 func (p *Picker) Preview(w, rows int) (top int, note []string) {
 	s := p.MapStep()
-	if !p.trail.view.hideNotes && strings.TrimSpace(s.Note) != "" {
+	if !p.trail.view.hideNotes {
 		width := max(1, w-MapWidth(w)-3)
-		for _, line := range strings.Split(strings.TrimSpace(s.Note), "\n") {
-			starts := wrapAt(line, width)
-			for i, start := range starts {
-				end := len(line)
-				if i+1 < len(starts) {
-					end = starts[i+1]
+		if text := strings.TrimSpace(s.Note); text != "" {
+			for _, line := range strings.Split(text, "\n") {
+				starts := wrapAt(line, width)
+				for i, start := range starts {
+					end := len(line)
+					if i+1 < len(starts) {
+						end = starts[i+1]
+					}
+					note = append(note, line[start:end])
 				}
-				note = append(note, line[start:end])
 			}
+		}
+		for _, line := range threadLines(s.Thread, width) {
+			note = append(note, line.Text)
 		}
 	}
 	first := s.Line()
@@ -117,51 +173,80 @@ func (p *Picker) Preview(w, rows int) (top int, note []string) {
 	return max(0, min(base+p.previewOffset, limit)), note
 }
 
-// MapNode is a visible stop. Parent indexes the visible nodes, or -1 for roots.
+// MapNode is a visible row. Parent indexes another visible row.
 type MapNode struct {
-	Label, Subtitle, Location string
-	Parent                    int
-	Branch, Last, Folded      bool
-	Step                      int
+	Label, Subtitle, Location     string
+	Parent, Step                  int
+	Branch, Last, Folded, Heading bool
+	Verdict                       Status
+	Hunk                          bool
+	entry                         *branch
 }
 
-func (p *Picker) showMap(selected int) {
+func (p *Picker) showMap(selected *branch) {
 	t := p.trail
 	v := &t.view
-	for i := v.parent[selected]; i >= 0; i = v.parent[i] {
-		v.folded[i] = false
+	for b := selected.parent; b != nil; b = b.parent {
+		b.folded = false
 	}
 	p.Map = p.Map[:0]
-	var walk func([]int, int)
-	walk = func(group []int, parent int) {
-		for j, i := range group {
-			s := t.Steps[i]
-			loc := p.Items[i].location
-			label := s.Title
-			if label == "" {
-				label = oneLine(s.Note)
-			}
-			if label == "" {
-				label = loc
-			}
-			pos := len(p.Map)
-			if i == selected {
-				p.Selected = pos
-			}
+	var walk func(*branch, int) (int, int)
+	walk = func(parent *branch, pos int) (done, total int) {
+		for j, b := range parent.children {
 			node := MapNode{
-				Label: label, Location: loc, Parent: parent, Step: i,
-				Branch: len(group) > 1, Last: j == len(group)-1, Folded: v.folded[i],
+				entry: b, Step: b.step, Parent: pos, Heading: b.step < 0,
+				Branch: len(parent.children) > 1 || parent.name != "" || b.step < 0,
+				Last:   j == len(parent.children)-1, Folded: b.folded,
 			}
-			if !v.hideSubtitles {
-				node.Subtitle = s.Subtitle
+			idx := len(p.Map)
+			if b == selected {
+				p.Selected = idx
+			}
+			if node.Heading {
+				node.Label = b.name
+			} else {
+				s := t.Steps[b.step]
+				node.Location = p.Items[b.step].location
+				node.Label = s.Title
+				if !v.hideSubtitles {
+					node.Subtitle = s.Subtitle
+				}
+				if t.hunks > 0 && !v.hideSubtitles && node.Subtitle == "" {
+					node.Subtitle = node.Location
+				}
+				if s.IsHunk() {
+					total++
+					if s.Verdict != "" {
+						done++
+					}
+					node.Hunk = true
+					node.Verdict = s.Verdict
+					if node.Label == "" {
+						node.Label = fmt.Sprintf("Line %d", s.Line()+1)
+					}
+
+				}
+				if node.Label == "" {
+					node.Label = oneLine(s.Note)
+				}
+				if node.Label == "" {
+					node.Label = node.Location
+				}
 			}
 			p.Map = append(p.Map, node)
-			if !v.folded[i] {
-				walk(v.children[i], pos)
+			d, n := walk(b, idx)
+			done += d
+			total += n
+			if node.Heading && n > 0 {
+				p.Map[idx].Label += fmt.Sprintf("  %d/%d", d, n)
+			}
+			if b.folded {
+				p.Map = p.Map[:idx+1]
 			}
 		}
+		return
 	}
-	walk(v.roots, -1)
+	walk(v.root, -1)
 }
 
 // MapTop keeps the viewport stable across visits and terminal resizes.
@@ -174,31 +259,60 @@ func (p *Picker) MapTop(row, last, total, height int) int {
 func (e *Editor) trailKey(k string) {
 	p := e.Picker
 	v := &p.trail.view
-	i := p.Map[p.Selected].Step
+	if p.Prompt != "" {
+		e.mapPrompt(k)
+		return
+	}
+	node := p.Map[p.Selected]
+	b := node.entry
+	s := p.MapStep()
 	switch k {
+	case "+", "-", "#":
+		if s == nil {
+			e.Msg = "choose a step first"
+			return
+		}
+		if k == "#" {
+			p.Prompt = k
+			return
+		}
+		if !s.IsHunk() || p.trail.finished || s.Verdict != "" {
+			e.Msg = "no pending change on this step"
+			return
+		}
+		if k == "-" {
+			p.Prompt = k
+		} else {
+			e.decideMapped(true, "")
+		}
+		return
 	case "tab", "backtab":
-		if p.Split(e.Width, e.screen) {
+		if s != nil && (p.Split(e.Width, e.screen) || p.StackDiff(e.Width, e.screen)) {
 			p.PreviewFocus = !p.PreviewFocus
 		}
 	case "p":
-		if e.Width < 96 || e.screen < 5 {
+		if e.Width < 96 && (s == nil || !s.IsHunk()) || e.screen < 5 {
 			return
 		}
 		v.hidePreview = !v.hidePreview
 		p.PreviewFocus = false
 	case "n":
-		if p.Split(e.Width, e.screen) {
+		if p.Split(e.Width, e.screen) || p.StackDiff(e.Width, e.screen) {
 			v.hideNotes = !v.hideNotes
 			p.previewOffset = 0
 		}
 	case "s":
 		v.hideSubtitles = !v.hideSubtitles
-		p.showMap(i)
+		p.showMap(b)
 	case "esc", "C-c":
 		e.Picker = nil
 	case "enter":
+		if s == nil {
+			e.trailKey("l")
+			return
+		}
 		e.Picker = nil
-		e.goToStep(i)
+		e.goToStep(b.step)
 	case "j", "down", "C-n", "k", "up", "C-p":
 		delta := 1
 		if k == "k" || k == "up" || k == "C-p" {
@@ -206,6 +320,10 @@ func (e *Editor) trailKey(k string) {
 		}
 		if p.PreviewFocus {
 			rows := e.screen - 2
+			if s.IsHunk() {
+				p.previewOffset = max(0, p.previewOffset+delta)
+				return
+			}
 			top, _ := p.Preview(e.Width, rows)
 			p.previewOffset += delta
 			if next, _ := p.Preview(e.Width, rows); next == top {
@@ -213,13 +331,33 @@ func (e *Editor) trailKey(k string) {
 			}
 			return
 		}
-		p.Selected = max(0, min(p.Selected+delta, len(p.Map)-1))
+		for j := p.Selected + delta; j >= 0 && j < len(p.Map); j += delta {
+			if !p.Map[j].Heading || p.Map[j].Folded {
+				p.Selected = j
+				break
+			}
+		}
 		p.previewOffset = 0
 	case "h", "left", "l", "right":
-		if !p.PreviewFocus && len(v.children[i]) > 0 {
-			v.folded[i] = k == "h" || k == "left"
-			p.showMap(i)
+		if p.PreviewFocus {
+			return
+		}
+		fold := k == "h" || k == "left"
+		if fold && (b.folded || len(b.children) == 0) && b.parent != v.root {
+			b = b.parent
+		}
+		if len(b.children) > 0 {
+			b.folded = fold
+			if !fold && b.step < 0 {
+				for b.step < 0 && !b.folded {
+					b = b.children[0]
+				}
+			}
+			p.showMap(b)
+			p.previewOffset = 0
 		}
 	}
-	v.selected = p.Map[p.Selected].Step
+	if i := p.Map[p.Selected].Step; i >= 0 {
+		v.selected = i
+	}
 }
