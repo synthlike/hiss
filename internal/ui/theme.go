@@ -16,9 +16,12 @@ import (
 // ANSI colours, which a light theme already adapts; the ones below are not,
 // and are hard to read on a light background, so they have light variants.
 
+var previewBackground = color.NewRGBColor(0x20, 0x2a, 0x32)
+
 // UseLightTheme switches to colours for a light terminal background. Call
 // it before drawing.
 func UseLightTheme() {
+	previewBackground = color.NewRGBColor(0xeb, 0xf2, 0xfa)
 	styleSel = tcell.StyleDefault.Background(tcell.NewRGBColor(0xc6, 0xdb, 0xf7))
 	styleMatch = tcell.StyleDefault.Background(tcell.NewRGBColor(0xff, 0xe0, 0x8a)).Foreground(color.Black)
 	styleMenu = tcell.StyleDefault.Background(tcell.NewRGBColor(0xe4, 0xe4, 0xe4)).Foreground(color.Black)

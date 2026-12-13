@@ -2,16 +2,17 @@ package core
 
 import (
 	"fmt"
+	"strings"
 )
 
 // All indices refer to reading order, independent of display order.
 type trailView struct {
-	parent                 []int
-	children               [][]int
-	roots                  []int
-	folded                 []bool
-	diagram, hideSubtitles bool
-	selected, top          int
+	parent                                []int
+	children                              [][]int
+	roots                                 []int
+	folded                                []bool
+	hidePreview, hideSubtitles, hideNotes bool
+	selected, top                         int
 }
 
 func (v *trailView) build(steps []StepInput) error {
@@ -40,9 +41,8 @@ func (v *trailView) build(steps []StepInput) error {
 		}
 		v.parent[i] = parent
 		v.children[parent] = append(v.children[parent], i)
-		v.diagram = true
 	}
-	if !v.diagram && len(steps) > 0 {
+	if len(v.roots) == len(steps) && len(steps) > 0 {
 		v.roots = v.roots[:1]
 		for i := 1; i < len(steps); i++ {
 			v.parent[i] = i - 1
@@ -67,7 +67,55 @@ func (v *trailView) build(steps []StepInput) error {
 	return nil
 }
 
-func (p *Picker) HasMap() bool { return p.trail != nil }
+func (e *Editor) openTrailMap() {
+	if e.trail != nil && e.trail.review {
+		e.Msg = "use space t for review steps"
+		return
+	}
+	e.openTrailPicker()
+	if p := e.Picker; p != nil && p.trail != nil {
+		p.showMap(p.Selected)
+	}
+}
+
+// Split leaves room for both the tree and a readable code column.
+func (p *Picker) Split(w, h int) bool {
+	return len(p.Map) > 0 && w >= 96 && h >= 5 && !p.trail.view.hidePreview
+}
+
+func (p *Picker) MapStep() *Step {
+	return p.trail.Steps[p.Map[p.Selected].Step]
+}
+
+// MapWidth is the map column width when previewing code.
+func MapWidth(w int) int { return min(w*2/5, 64) }
+
+// Preview inserts the note immediately before the first marked line.
+// Its rows scroll with the code. Long notes leave room for the start of
+// the range and can be read from the beginning by scrolling up.
+func (p *Picker) Preview(w, rows int) (top int, note []string) {
+	s := p.MapStep()
+	if !p.trail.view.hideNotes && strings.TrimSpace(s.Note) != "" {
+		width := max(1, w-MapWidth(w)-3)
+		for _, line := range strings.Split(strings.TrimSpace(s.Note), "\n") {
+			starts := wrapAt(line, width)
+			for i, start := range starts {
+				end := len(line)
+				if i+1 < len(starts) {
+					end = starts[i+1]
+				}
+				note = append(note, line[start:end])
+			}
+		}
+	}
+	first := s.Line()
+	marked := s.Last() - first + 1
+	context := min(rows/4, max(0, rows-marked-len(note)))
+	skip := max(0, len(note)-max(rows-marked, rows/2))
+	limit := max(0, s.Buf.Text.LineCount()+len(note)-rows)
+	base := max(0, min(first-context+skip, limit))
+	return max(0, min(base+p.previewOffset, limit)), note
+}
 
 // MapNode is a visible stop. Parent indexes the visible nodes, or -1 for roots.
 type MapNode struct {
@@ -80,7 +128,6 @@ type MapNode struct {
 func (p *Picker) showMap(selected int) {
 	t := p.trail
 	v := &t.view
-	v.diagram = true
 	for i := v.parent[selected]; i >= 0; i = v.parent[i] {
 		v.folded[i] = false
 	}
@@ -124,58 +171,55 @@ func (p *Picker) MapTop(row, last, total, height int) int {
 	return v.top
 }
 
-func (e *Editor) trailKey(k string) bool {
+func (e *Editor) trailKey(k string) {
 	p := e.Picker
 	v := &p.trail.view
-	if p.Map == nil {
-		if k == "/" && p.Query == "" && !p.Filtering {
-			p.Filtering = true
-			return true
-		}
-		if k == "backspace" && p.Query == "" {
-			p.Filtering = false
-		}
-		if k == "m" && (p.Query != "" || p.Filtering) {
-			return false
-		}
-		if k != "m" && k != "esc" && k != "C-c" {
-			return false
-		}
-		if ms := p.Matches(); len(ms) > 0 {
-			v.selected = ms[p.Selected].step
-			if k == "m" {
-				p.showMap(v.selected)
-				return true
-			}
-		}
-		return false
-	}
 	i := p.Map[p.Selected].Step
 	switch k {
+	case "tab", "backtab":
+		if p.Split(e.Width, e.screen) {
+			p.PreviewFocus = !p.PreviewFocus
+		}
+	case "p":
+		if e.Width < 96 || e.screen < 5 {
+			return
+		}
+		v.hidePreview = !v.hidePreview
+		p.PreviewFocus = false
+	case "n":
+		if p.Split(e.Width, e.screen) {
+			v.hideNotes = !v.hideNotes
+			p.previewOffset = 0
+		}
 	case "s":
 		v.hideSubtitles = !v.hideSubtitles
 		p.showMap(i)
-	case "m":
-		v.diagram = false
-		p.Map = nil
-		p.Selected = i
 	case "esc", "C-c":
 		e.Picker = nil
 	case "enter":
 		e.Picker = nil
 		e.goToStep(i)
-	case "j", "down", "C-n", "tab":
-		p.Selected = min(p.Selected+1, len(p.Map)-1)
-	case "k", "up", "C-p", "backtab":
-		p.Selected = max(p.Selected-1, 0)
+	case "j", "down", "C-n", "k", "up", "C-p":
+		delta := 1
+		if k == "k" || k == "up" || k == "C-p" {
+			delta = -1
+		}
+		if p.PreviewFocus {
+			rows := e.screen - 2
+			top, _ := p.Preview(e.Width, rows)
+			p.previewOffset += delta
+			if next, _ := p.Preview(e.Width, rows); next == top {
+				p.previewOffset -= delta
+			}
+			return
+		}
+		p.Selected = max(0, min(p.Selected+delta, len(p.Map)-1))
+		p.previewOffset = 0
 	case "h", "left", "l", "right":
-		if len(v.children[i]) > 0 {
+		if !p.PreviewFocus && len(v.children[i]) > 0 {
 			v.folded[i] = k == "h" || k == "left"
 			p.showMap(i)
 		}
 	}
-	if p.Map != nil {
-		v.selected = p.Map[p.Selected].Step
-	}
-	return true
+	v.selected = p.Map[p.Selected].Step
 }

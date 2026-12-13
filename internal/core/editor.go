@@ -103,6 +103,9 @@ func New(b *Buffer) *Editor {
 // Resize records the text area height and keeps the cursor visible.
 func (e *Editor) Resize(width, height int) {
 	e.Width, e.screen = width, height
+	if p := e.Picker; p != nil && !p.Split(width, height) {
+		p.PreviewFocus = false
+	}
 	e.scroll()
 }
 
@@ -233,6 +236,7 @@ var spaceMenu = Menu{Title: "space", Items: []MenuItem{
 	{"f", "files", (*Editor).openFilePicker},
 	{"b", "buffers", (*Editor).openBufferPicker},
 	{"t", "steps", (*Editor).openTrailPicker},
+	{"m", "trail map", (*Editor).openTrailMap},
 	{"s", "symbols", (*Editor).openSymbolPicker},
 	{"r", "saved runs", (*Editor).openRunPicker},
 	{"o", "output", (*Editor).openOutput},
@@ -530,6 +534,14 @@ func (e *Editor) SwitchTo(b *Buffer) {
 func (e *Editor) refresh(b *Buffer) {
 	if ed, ok := b.Refresh(); ok {
 		e.moveCursor(b, ed)
+		if p := e.Picker; p != nil && p.Map != nil {
+			for i, s := range p.trail.Steps {
+				if s.Buf == b {
+					p.Items[i].location = e.relName(b) + ":" + s.lines()
+				}
+			}
+			p.showMap(p.Map[p.Selected].Step)
+		}
 	}
 }
 
@@ -586,6 +598,9 @@ func (e *Editor) moveCursor(b *Buffer, ed text.Edit) {
 func (e *Editor) RefreshVisible() {
 	e.runs.loaded = false
 	e.refresh(e.Buf)
+	if p := e.Picker; p != nil && p.Split(e.Width, e.screen) && p.MapStep().Buf != e.Buf {
+		e.refresh(p.MapStep().Buf)
+	}
 }
 
 // refreshBuffers rereads every clean open buffer whose file changed on disk.

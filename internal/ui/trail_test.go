@@ -79,7 +79,7 @@ func TestDrawTrailMap(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"space", "t", "j", "j", "j"} {
+	for _, k := range []string{"space", "m", "j", "j", "j"} {
 		e.HandleKey(k)
 	}
 	g := newGrid(60, 12)
@@ -98,6 +98,11 @@ func TestDrawTrailMap(t *testing.T) {
 				t.Fatalf("unexpected map background at (%d,%d)", x, y)
 			}
 		}
+	}
+	wide := newGrid(96, 12)
+	Draw(wide, e)
+	if !strings.Contains(wide.row(4), "└── Call 2 reverts") || !strings.Contains(wide.row(7), "Rollback batch") {
+		t.Fatalf("split map: %q, %q", wide.row(4), wide.row(7))
 	}
 	g = newGrid(35, 5)
 	Draw(g, e)
@@ -124,7 +129,7 @@ func TestMapSubtitles(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.HandleKey("space")
-	e.HandleKey("t")
+	e.HandleKey("m")
 	g := newGrid(50, 8)
 	Draw(g, e)
 	if !strings.Contains(g.row(2), "Event loop") || g.styles[2][13] != styleDim || !strings.Contains(g.row(3), "│") || !strings.Contains(g.row(4), "▼") {
@@ -136,7 +141,7 @@ func TestMapSubtitles(t *testing.T) {
 	if !strings.Contains(g.row(2), "Draw") || !strings.Contains(g.row(3), "Render frame") {
 		t.Fatal("selected subtitle scrolled out of view")
 	}
-	for _, k := range []string{"s", "enter", "space", "t"} {
+	for _, k := range []string{"s", "enter", "space", "m"} {
 		e.HandleKey(k)
 	}
 	g = newGrid(50, 8)
@@ -148,5 +153,144 @@ func TestMapSubtitles(t *testing.T) {
 	Draw(g, e)
 	if !strings.Contains(g.row(6), "Render frame") {
 		t.Fatal("subtitle not restored")
+	}
+}
+
+func TestTrailSplitPreview(t *testing.T) {
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "main.go"), filepath.Join(dir, "worker.go")
+	if err := os.WriteFile(a, []byte("package main\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code := "package worker\n\nfunc work() {\n    run()\n}\n\n// after\n// more\n"
+	if err := os.WriteFile(b, []byte(code), 0600); err != nil {
+		t.Fatal(err)
+	}
+	buf, err := core.Open(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.New(buf)
+	e.Root = dir
+	e.Resize(100, 8)
+	if err := e.ShowTrail("agent", "flow", []core.StepInput{
+		{Path: a, Title: "Main"}, {Path: b, Line: 3, End: 4, Title: "Work"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sel := e.Sel
+	press := func(keys ...string) {
+		for _, key := range keys {
+			e.HandleKey(key)
+		}
+	}
+	g := newGrid(100, 8)
+	press("space", "m")
+	Draw(g, e)
+	if !strings.Contains(g.row(1), "package main") {
+		t.Fatal(g.row(1))
+	}
+	checkRange := func(first, last int) {
+		t.Helper()
+		for y := 1; y <= 6; y++ {
+			for _, x := range []int{41, 44, 99} {
+				if got := g.styles[y][x].GetBackground() == previewBackground; got != (y >= first && y <= last) {
+					t.Fatalf("unexpected highlight at %d,%d", x, y)
+				}
+			}
+		}
+	}
+	checkRange(1, 1)
+	press("j")
+	Draw(g, e)
+	checkRange(2, 3)
+	if g.styles[2][44].GetForeground() == styleText.GetForeground() {
+		t.Fatal("highlight lost keyword colour")
+	}
+	if !strings.Contains(g.row(0), "worker.go:3-4") || !strings.Contains(g.row(2), "▸3 func work") || !strings.Contains(g.row(3), "│4     run()") {
+		t.Fatalf("%q %q %q", g.row(0), g.row(2), g.row(3))
+	}
+	press("tab", "j")
+	Draw(g, e)
+	checkRange(1, 2)
+	if !strings.Contains(g.row(1), "func work") || e.Picker.Selected != 1 {
+		t.Fatal("preview scroll moved the map")
+	}
+	press("tab", "p")
+	Draw(g, e)
+	if strings.Contains(g.row(1), "func work") || e.Picker.Split(100, 8) {
+		t.Fatal("preview still visible")
+	}
+	press("p", "tab")
+	e.Resize(80, 8)
+	Draw(newGrid(80, 8), e)
+	press("k")
+	if e.Picker.Selected != 0 || e.Picker.PreviewFocus {
+		t.Fatal("narrow window kept preview focus")
+	}
+	e.Resize(100, 8)
+	press("j")
+	if err := os.WriteFile(b, []byte(code+"// changed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e.RefreshVisible()
+	if e.Picker.MapStep().Buf.Text.LineCount() != 10 {
+		t.Fatal("preview did not refresh")
+	}
+	press("esc")
+	if e.Buf != buf || e.Sel != sel {
+		t.Fatal("preview moved the editor")
+	}
+	press("space", "m", "enter")
+	if line, _ := e.Cursor(); e.Buf.Path != b || line != 2 {
+		t.Fatal("enter did not open selected range")
+	}
+}
+
+func TestPreviewNote(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flow.go")
+	if err := os.WriteFile(path, []byte("start\nwork\nfinish\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := core.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.New(b)
+	e.Resize(100, 8)
+	if err := e.ShowTrail("agent", "flow", []core.StepInput{
+		{Path: path, Title: "Start", Note: "Entry point"},
+		{Path: path, Title: "Work", Line: 2, End: 3, Note: strings.Repeat("x", 57) + "wrap\nLast note line"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	g := newGrid(100, 8)
+	press := func(keys ...string) {
+		for _, key := range keys {
+			e.HandleKey(key)
+		}
+		Draw(g, e)
+	}
+	press("space", "m")
+	if !strings.Contains(g.row(1), "Entry point") || !strings.Contains(g.row(2), "▸1 start") {
+		t.Fatal("missing single-line note")
+	}
+	press("j")
+	if !strings.Contains(g.row(3), "wrap") || !strings.Contains(g.row(4), "Last note line") || !strings.Contains(g.row(5), "▸2 work") || !strings.Contains(g.row(6), "│3 finish") {
+		t.Fatal("wrapped note or range misplaced")
+	}
+	press("n", "esc", "space", "m")
+	if !strings.Contains(g.row(2), "▸2 work") || !strings.Contains(g.row(3), "│3 finish") {
+		t.Fatal("note visibility lost")
+	}
+	e.Resize(100, 5)
+	g = newGrid(100, 5)
+	press("tab", "n")
+	if !strings.Contains(g.row(1), "Last note line") || !strings.Contains(g.row(2), "▸2 work") {
+		t.Fatal("long note obscures range")
+	}
+	press("k", "k")
+	if !strings.Contains(g.row(1), strings.Repeat("x", 57)) || !strings.Contains(g.row(2), "wrap") {
+		t.Fatal("cannot read beginning of note")
 	}
 }

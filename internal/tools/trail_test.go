@@ -116,7 +116,7 @@ func TestShowTrailMap(t *testing.T) {
 	}
 	onEditor(reqs, func(e *core.Editor) {
 		e.HandleKey("space")
-		e.HandleKey("t")
+		e.HandleKey("m")
 		if p := e.Picker; p == nil || len(p.Map) != 2 || p.Map[1].Label != "Finish" || p.Map[1].Subtitle != "Send response" || p.Map[1].Parent != 0 {
 			t.Errorf("map: %+v", p)
 		}

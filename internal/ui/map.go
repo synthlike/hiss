@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"unicode/utf8"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/synthlike/hiss/internal/core"
 )
 
@@ -14,13 +15,31 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 	if h < 3 || w < 2 {
 		return
 	}
-	drawText(s, 1, 0, w, "m list · s subtitles · j/k move · h/l fold · enter open   "+p.Title, 0, style(styleDim))
+	hint := "j/k move · h/l fold · s subtitles · enter open"
+	header := hint + "   " + p.Title
+	footer := p.Map[p.Selected].Location
+	if p.Split(w, h) {
+		split := core.MapWidth(w)
+		drawPreview(s, split, w, h, p)
+		w = split
+		header = "j/k move · h/l fold · s subtitles"
+		footer = p.Title
+		if p.PreviewFocus {
+			header = "tab focus map · enter open"
+		}
+	} else if w >= 96 {
+		header = hint + " · p preview   " + p.Title
+	}
+	drawText(s, 1, 0, w, header, 0, style(styleDim))
 	type point struct{ x, y, axis, left, last int }
 	points := make([]point, len(p.Map))
 	// Keep a chain on one axis. A branch starts a new axis under its label.
 	row := 0
 	for i, n := range p.Map {
 		axis := min(13, w/3)
+		if w < 50 {
+			axis = min(5, w/3)
+		}
 		x, left := 1, 1
 		if n.Parent >= 0 {
 			axis = points[n.Parent].axis
@@ -37,6 +56,10 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 			x = min(axis+4, max(1, w-16))
 			left = x
 			axis = min(x+half, max(x, w-10))
+			// In a narrow pane spend columns on labels, not indentation.
+			if w < 50 {
+				axis = x
+			}
 		} else {
 			if i > 0 {
 				row += 2
@@ -81,7 +104,9 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 			if n.Last {
 				join = "└──"
 			}
-			put(axis, pt.y, join)
+			if axis+3 <= pt.x {
+				put(axis, pt.y, join)
+			}
 		} else if n.Parent >= 0 {
 			put(pt.axis, pt.y-2, "│")
 			put(pt.axis, pt.y-1, "▼")
@@ -108,5 +133,62 @@ func drawMap(s Screen, w, h int, p *core.Picker) {
 		drawText(s, pt.x, y, w, label, 0, style(st))
 	}
 	i := p.Map[p.Selected].Step
-	drawText(s, 1, h-1, w, fmt.Sprintf("%d/%d  %s", i+1, len(p.Items), p.Map[p.Selected].Location), 0, style(styleText))
+	drawText(s, 1, h-1, w, fmt.Sprintf("%d/%d  %s", i+1, len(p.Items), footer), 0, style(styleText))
+}
+
+// drawPreview reads the anchored buffer directly. Browsing never switches the
+// editor's buffer, cursor or jump history.
+func drawPreview(s Screen, split, w, h int, p *core.Picker) {
+	step := p.MapStep()
+	t := step.Buf.Text
+	rows := h - 2
+	top, note := p.Preview(w, rows)
+	first, last := step.Line(), step.Last()
+	codeTop := top - min(len(note), max(0, top-first))
+	syn := highlight(step.Buf.Lang(), t, codeTop, rows)
+	gutter := len(fmt.Sprint(min(codeTop+rows, t.LineCount())))
+	divider := styleDim
+	hint := "tab focus code · p hide · enter open"
+	if p.PreviewFocus {
+		divider = styleAgentNote
+		hint = "j/k scroll · tab focus map · enter open"
+	}
+	if step.Note != "" {
+		hint += " · n notes"
+	}
+	for y := 0; y < h; y++ {
+		s.Put(split, y, "│", divider)
+	}
+	drawText(s, split+2, 0, w, p.Map[p.Selected].Location, 0, style(styleText))
+	for row := top; row < min(top+rows, t.LineCount()+len(note)); row++ {
+		y := row - top + 1
+		line := row
+		if row >= first {
+			if i := row - first; i < len(note) {
+				mark := "┆"
+				if i == 0 {
+					mark = "▸"
+				}
+				s.Put(split+1, y, mark, styleAgentNote)
+				drawText(s, split+3, y, w, note[i], 0, style(styleAgentNote))
+				continue
+			}
+			line -= len(note)
+		}
+		st := styleDim
+		codeStyle := syn
+		if line >= first && line <= last {
+			st = styleAgentNote.Background(previewBackground)
+			fill(s, split+1, y, w-split-1, styleText.Background(previewBackground))
+			codeStyle = func(off int) tcell.Style { return syn(off).Background(previewBackground) }
+			mark := "│"
+			if line == first {
+				mark = "▸"
+			}
+			s.Put(split+1, y, mark, st)
+		}
+		drawText(s, split+2, y, w, fmt.Sprintf("%*d", gutter, line+1), 0, style(st))
+		drawText(s, split+3+gutter, y, w, string(t.Line(line)), t.LineStart(line), codeStyle)
+	}
+	drawText(s, split+2, h-1, w, hint, 0, style(divider))
 }

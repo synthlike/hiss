@@ -254,9 +254,6 @@ func (e *Editor) openTrailPicker() {
 	if !t.review && len(t.Steps) > 0 {
 		p.trail = t
 		p.Selected = t.view.selected
-		if t.view.diagram {
-			p.showMap(p.Selected)
-		}
 	}
 	e.Picker = p
 }

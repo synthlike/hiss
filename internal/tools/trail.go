@@ -141,7 +141,7 @@ var showTrailTool = define(&mcp.Tool{
 	Name: "show_trail",
 	Description: "Walk the user through code: a titled, ordered list of steps (file, line or line range, short " +
 		"note), such as a flow, call sites, or places a change affects. Use a range (end_line) when the point is a " +
-		"block, such as a function or a loop. The user steps through it in the editor (]s, space t), sees each note " +
+		"block, such as a function or a loop. The user steps through it in the editor (]s, space t for list, space m for map), sees each note " +
 		"by its lines, and can comment on a step; answer with reply (step). " +
 		"For a map, give steps short titles and link children by parent ID. One child continues a sequence, siblings branch. Keep steps in reading order. " +
 		"Prefer this to listing file:line references in chat. A new trail replaces the previous one.",

@@ -55,6 +55,9 @@ starting its Claude.
 | `]s` / `[s` | next / previous trail step or review hunk |
 | `+` / `-` / `#` | accept / reject / comment |
 | `space f` `b` `t` | pick a file, buffer or step |
+| `space m` | open the trail map with code preview on wide screens |
+| `n` in the map | toggle the selected step’s note in the preview |
+| `Tab` / `p` in the map | focus the other pane / toggle preview |
 | `:rf [word]` | finish the review |
 
 ## Editing

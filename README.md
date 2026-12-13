@@ -43,12 +43,16 @@ pairs with its own editor.
 Ask Claude to “walk me through the auth flow”. It leaves a trail of notes
 on the relevant lines across files. Use `]s` and `[s` to follow the trail.
 
-Open `space t` to see the trail. Press `m` to switch between a list and a
-map. Ask the agent to map a flow with branches and hiss opens the map first.
-A flat trail draws a single path in reading order. In the map, use `j` and
-`k` to move, `h` and `l` to fold and unfold, and Enter to jump to code.
-Return with `space t`. Press `s` in the map to hide or show short subtitles
-when the agent supplies them. In the list, press `/` to start a filter with `m`.
+Press `space t` for a searchable list of steps or `space m` for the map.
+A flat trail draws a single path in reading order. Ask the agent to map a
+flow with branches to see paths side by side in the tree. Use `j` and `k`
+to move, `h` and `l` to fold and unfold, and `s` to toggle subtitles.
+
+At 96 columns or wider, the map previews code as you move. Press `n` to
+hide or show the agent’s note above the highlighted code. Press Tab to
+scroll the preview with `j` and `k`, then Tab to return to the map. Press
+`p` to hide or show the preview. Enter opens the step in the editor.
+Esc closes the map without jumping.
 
 Press `#` on any line or selection to ask a question. On a trail step, this
 continues the discussion there. **Pending** means the agent hasn't collected

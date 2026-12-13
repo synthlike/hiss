@@ -17,12 +17,8 @@ func drawPicker(s Screen, w, h int, p *core.Picker) {
 	limit := x + bw - 1
 	rows := max(min(len(ms), h-5, 15), 1)
 
-	title := p.Title
-	if p.HasMap() && p.Query == "" && !p.Filtering {
-		title = "m map · / filter · " + title
-	}
 	fill(s, x, top, bw, styleMenu)
-	drawText(s, x+1, top, limit, fmt.Sprintf("%s  %d/%d", title, len(ms), len(p.Items)), 0, style(styleMenu.Bold(true)))
+	drawText(s, x+1, top, limit, fmt.Sprintf("%s  %d/%d", p.Title, len(ms), len(p.Items)), 0, style(styleMenu.Bold(true)))
 	fill(s, x, top+1, bw, styleMenu)
 	drawText(s, x+1, top+1, limit, "> "+p.Query+"▏", 0, style(styleMenuKey))
 	if len(ms) == 0 {

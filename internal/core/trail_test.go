@@ -181,24 +181,28 @@ func TestTrailMap(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	keys(e, "space t j h esc space t")
+	keys(e, "space m j h esc space m")
 	if p := e.Picker; len(p.Map) != 3 || !p.Map[1].Folded || p.Selected != 1 {
 		t.Fatalf("fold: %+v", p)
 	}
 	keys(e, "l j m")
+	if e.Picker.Map == nil {
+		t.Fatal("m left map")
+	}
+	keys(e, "esc space t")
 	if e.Picker.Map != nil || e.Picker.Selected != 3 {
 		t.Fatal("lost reading order")
 	}
-	keys(e, "m enter")
+	keys(e, "esc space m enter")
 	if e.Buf.Path != other {
 		t.Fatal("wrong file")
 	}
 	e.setHead(0)
-	keys(e, "i z enter esc space t")
+	keys(e, "i z enter esc space m")
 	if p := e.Picker; p.Selected != 2 || p.Map[2].Location != "rollback.go:3" {
 		t.Fatalf("anchor: %+v", p.Map)
 	}
-	keys(e, "k h enter ] s ] s space t")
+	keys(e, "k h enter ] s ] s space m")
 	if p := e.Picker; len(p.Map) != 4 || p.Map[p.Selected].Step != 3 {
 		t.Fatal("hidden step not revealed")
 	}
@@ -210,11 +214,15 @@ func TestFlatMap(t *testing.T) {
 	if err := e.ShowTrail("a", "t", []StepInput{{Path: e.Buf.Path, Note: "first"}, {Path: e.Buf.Path, Line: 2}}); err != nil {
 		t.Fatal(err)
 	}
-	keys(e, "space t down m")
+	keys(e, "space t m")
+	if e.Picker.Query != "m" || e.Picker.Map != nil {
+		t.Fatal("m should filter list")
+	}
+	keys(e, "backspace down esc space m")
 	if p := e.Picker; p.Selected != 1 || p.Map[0].Label != "first" || p.Map[1].Label != "f.txt:2" {
 		t.Fatalf("%+v", p)
 	}
-	keys(e, "m enter")
+	keys(e, "enter")
 	if line, _ := e.Cursor(); line != 1 {
 		t.Fatal("wrong selection")
 	}

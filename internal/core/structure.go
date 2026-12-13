@@ -15,7 +15,10 @@ import (
 // Lang returns the language the buffer on screen is highlighted in, or nil:
 // by its name, else by a #! line.
 func (e *Editor) Lang() *syntax.Lang {
-	b := e.Buf
+	return e.Buf.Lang()
+}
+
+func (b *Buffer) Lang() *syntax.Lang {
 	if l := syntax.ForPath(b.Path); l != nil {
 		return l
 	}
