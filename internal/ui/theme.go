@@ -8,6 +8,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/gdamore/tcell/v3/color"
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 )
 
@@ -38,21 +39,20 @@ func LightBackground() bool {
 	case "dark":
 		return false
 	}
-	light, _ := isLight(queryBackground(time.Second))
+	light, _ := isLight(queryBackground(100 * time.Millisecond))
 	return light
 }
 
 var (
-	osc11 = regexp.MustCompile(`\x1b\]11;rgb:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})`)
+	osc11 = regexp.MustCompile(`\x1b\]11;rgb:([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})/([0-9a-fA-F]{1,4})(?:\a|\x1b\\)`)
 	da1   = regexp.MustCompile(`\x1b\[\?[0-9;]*c`)
 )
 
 // queryBackground asks the terminal for its background colour (OSC 11) and
 // returns what it sent back. It follows with a device attributes query,
-// which every terminal answers, so reading up to that reply never waits on
-// a terminal that ignores the first.
+// so a terminal that only answers the second query can still return early.
 func queryBackground(timeout time.Duration) []byte {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	tty, err := os.OpenFile("/dev/tty", os.O_RDWR|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil
 	}
@@ -63,28 +63,33 @@ func queryBackground(timeout time.Duration) []byte {
 		return nil
 	}
 	defer term.Restore(fd, state)
-	if _, err := tty.WriteString("\x1b]11;?\x1b\\\x1b[c"); err != nil {
+
+	query := []byte("\x1b]11;?\x1b\\\x1b[c")
+	if n, err := unix.Write(fd, query); err != nil || n != len(query) {
 		return nil
 	}
-	reply := make(chan []byte, 1)
-	go func() {
-		var got []byte
-		buf := make([]byte, 256)
-		for !da1.Match(got) {
-			n, err := tty.Read(buf)
-			got = append(got, buf[:n]...)
-			if err != nil {
-				break
-			}
+	deadline := time.Now().Add(timeout)
+	var got []byte
+	var buf [256]byte
+	// The controlling terminal device does not support polling on macOS.
+	for len(got) < 4096 && time.Now().Before(deadline) {
+		n, err := unix.Read(fd, buf[:])
+		if err == unix.EINTR {
+			continue
 		}
-		reply <- got
-	}()
-	select {
-	case got := <-reply:
-		return got
-	case <-time.After(timeout):
-		return nil
+		if err == unix.EAGAIN {
+			time.Sleep(min(5*time.Millisecond, time.Until(deadline)))
+			continue
+		}
+		if err != nil || n == 0 {
+			break
+		}
+		got = append(got, buf[:n]...)
+		if da1.Match(got) {
+			break
+		}
 	}
+	return got
 }
 
 // isLight reads an OSC 11 reply and reports whether the colour is light.

@@ -449,23 +449,24 @@ const minName = 12
 func fitStatus(mode, name, dirty string, right []segment, w int) (string, []segment) {
 	right = slices.Clone(right)
 	width := func(s string) int { return utf8.RuneCountInString(s) }
-	fits := func() bool {
-		need := width(mode) + width(name) + width(dirty) + 2 // two cells between the sides
+	need := func() int {
+		n := width(mode) + width(name) + width(dirty) + 2 // two cells between the sides
 		for _, sg := range right {
-			need += width(sg.text) + 2
+			n += width(sg.text) + 2
 		}
-		return need-2 <= w
+		return n - 2
 	}
-	for i := len(right) - 1; i >= 0 && !fits(); i-- {
+	for i := len(right) - 1; i >= 0 && need() > w; i-- {
 		if right[i].short != "" {
 			right[i].text = right[i].short
 		}
 	}
-	for !fits() && width(name) > minName {
+	if over := need() - w; over > 0 && width(name) > minName {
 		r := []rune(name)
-		name = "…" + string(r[len(r)-minName+1:])
+		keep := max(len(r)-over-1, minName-1)
+		name = "…" + string(r[len(r)-keep:])
 	}
-	for !fits() && len(right) > 0 {
+	for need() > w && len(right) > 0 {
 		low := 0
 		for i, sg := range right {
 			if sg.rank < right[low].rank {

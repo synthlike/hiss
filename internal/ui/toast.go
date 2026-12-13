@@ -12,7 +12,7 @@ func drawToast(s Screen, w int, t *core.Toast) {
 	width := min(max(utf8.RuneCountInString(t.Title), utf8.RuneCountInString(t.Text))+2, w)
 	x := w - width
 	fill(s, x, 0, width, styleMenu)
-	putString(s, x+1, 0, t.Title, styleMenu.Bold(true))
+	drawText(s, x+1, 0, w, t.Title, 0, style(styleMenu.Bold(true)))
 	fill(s, x, 1, width, styleMenu)
-	putString(s, x+1, 1, t.Text, styleMenu)
+	drawText(s, x+1, 1, w, t.Text, 0, style(styleMenu))
 }
