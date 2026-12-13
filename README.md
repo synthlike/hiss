@@ -34,6 +34,8 @@ hiss setup --write   # lets Claude use hiss's tools without asking each time
 hiss
 ```
 
+Use `hiss --no-splash` to start with a blank buffer and skip the welcome screen.
+
 Start Claude Code in another pane and you're set. Running two Claude sessions
 in one project? Open a second hiss before starting the second Claude, and each
 pairs with its own editor.

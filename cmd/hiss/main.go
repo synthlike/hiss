@@ -32,6 +32,8 @@ func version() string {
 
 const usage = `usage:
   hiss [file]           edit a file, or start with an empty buffer
+  hiss --no-splash [file]
+                        start without the welcome screen
   hiss setup [--write]  print how to connect Claude Code to hiss, or allow hiss's
                         tools in .claude/settings.json in this project
   hiss mcp              serve MCP on stdio for the hiss running in this project
@@ -54,13 +56,13 @@ func main() {
 		}
 	case len(args) == 1 && (args[0] == "version" || args[0] == "--version"):
 		fmt.Println("hiss", version())
-	case len(args) == 0:
-		err = runEditor("")
-	case len(args) == 1 && args[0] != "-h" && args[0] != "--help":
-		err = runEditor(args[0])
 	default:
-		fmt.Fprintln(os.Stderr, usage)
-		os.Exit(2)
+		path, splash, ok := editorArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, usage)
+			os.Exit(2)
+		}
+		err = runEditor(path, splash)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hiss:", err)
@@ -68,7 +70,21 @@ func main() {
 	}
 }
 
-func runEditor(path string) error {
+func editorArgs(args []string) (path string, splash, ok bool) {
+	splash = len(args) == 0 || args[0] != "--no-splash"
+	if !splash {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return "", splash, true
+	}
+	if len(args) != 1 || args[0] == "-h" || args[0] == "--help" || args[0] == "--no-splash" {
+		return "", false, false
+	}
+	return args[0], splash, true
+}
+
+func runEditor(path string, splash bool) error {
 	buf := core.Scratch()
 	if path != "" {
 		var err error
@@ -82,7 +98,9 @@ func runEditor(path string) error {
 	}
 	ed := core.New(buf)
 	ed.Root = rpc.Root(cwd)
-	ed.Splash = ui.RandomQuote()
+	if splash {
+		ed.Splash = ui.RandomQuote()
+	}
 
 	reqs := make(chan func(*core.Editor))
 	done := make(chan struct{})

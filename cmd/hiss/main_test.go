@@ -46,3 +46,22 @@ func TestSecondEditorListensBesideTheFirst(t *testing.T) {
 		t.Errorf("messages: first %q, second %q", first.Msg, second.Msg)
 	}
 }
+
+func TestEditorArgs(t *testing.T) {
+	for _, tc := range []struct {
+		args       []string
+		path       string
+		splash, ok bool
+	}{
+		{nil, "", true, true},
+		{[]string{"main.go"}, "main.go", true, true},
+		{[]string{"--no-splash"}, "", false, true},
+		{[]string{"--no-splash", "main.go"}, "main.go", false, true},
+		{[]string{"--no-splash", "a", "b"}, "", false, false},
+		{[]string{"--help"}, "", false, false},
+	} {
+		if path, splash, ok := editorArgs(tc.args); path != tc.path || splash != tc.splash || ok != tc.ok {
+			t.Errorf("editorArgs(%q) = %q, %t, %t", tc.args, path, splash, ok)
+		}
+	}
+}
