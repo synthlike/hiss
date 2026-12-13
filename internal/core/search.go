@@ -74,7 +74,7 @@ func (e *Editor) searchKey(k string) {
 			e.searchNext(1)
 		}
 		return
-	case "tab", "backtab": // the : line completes commands; there is nothing to complete here
+	case "tab", "backtab", "up", "down": // the : line completes commands and steps history; not here
 		return
 	case "backspace":
 		if e.Cmd == "" {
@@ -105,7 +105,7 @@ func (e *Editor) searchNext(dir int) {
 // cursor when only one character is selected.
 func (e *Editor) searchSelection() {
 	from, to := e.selRange()
-	if to-from <= 1 && e.classAt(from) == word {
+	if e.Sel.Anchor == e.Sel.Head && e.classAt(from) == word {
 		for from > 0 && e.classAt(e.prevRune(from)) == word {
 			from = e.prevRune(from)
 		}
@@ -118,11 +118,16 @@ func (e *Editor) searchSelection() {
 		return
 	}
 	p := regexp.QuoteMeta(text)
-	if e.classAt(from) == word && e.classAt(e.prevRune(to)) == word {
+	// Go's RE2 \b only treats ASCII [0-9A-Za-z_] as word characters.
+	if e.classAt(from) == word && e.classAt(e.prevRune(to)) == word && isASCIIWord(text[0]) && isASCIIWord(text[len(text)-1]) {
 		p = `\b` + p + `\b`
 	}
 	e.search.re, e.search.pattern = regexp.MustCompile(p), text
 	e.searchNext(1)
+}
+
+func isASCIIWord(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // findMatch selects the first match after the selection's start (dir 1) or

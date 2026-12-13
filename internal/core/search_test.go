@@ -104,3 +104,11 @@ func TestGotoLine(t *testing.T) {
 		t.Errorf("hints = %+v", m)
 	}
 }
+
+func TestSearchIgnoresCommandHistory(t *testing.T) {
+	e := newEditor(t, "alpha\nbeta\n")
+	keys(e, ": 2 enter / a up down")
+	if e.Cmd != "a" {
+		t.Errorf("up/down in search changed pattern to %q", e.Cmd)
+	}
+}

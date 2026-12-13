@@ -364,6 +364,16 @@ func TestOpenFileClosesUntouchedScratch(t *testing.T) {
 	}
 }
 
+func TestJoinLinesAtEndOfFile(t *testing.T) {
+	for _, content := range []string{"hello", "a\nb", "a\n"} {
+		e := newEditor(t, content)
+		keys(e, "g e J")
+		if got := e.Buf.Text.String(); got != content {
+			t.Errorf("J at end of %q = %q", content, got)
+		}
+	}
+}
+
 func projectEditor(t *testing.T, content string) *Editor {
 	t.Helper()
 	e := newEditor(t, content)

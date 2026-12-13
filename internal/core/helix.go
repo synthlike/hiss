@@ -166,13 +166,18 @@ func (e *Editor) indentUnit() string {
 // No space goes next to an empty line.
 func (e *Editor) joinLines() {
 	t := e.Buf.Text
+	end := t.LineCount() - 1
+	if end > 0 && t.LineStart(end) == t.Len() {
+		end-- // the empty line after a final newline isn't one to join
+	}
 	first, last := e.selLines()
+	if first >= end {
+		return
+	}
 	if last == first {
 		last++
 	}
-	if end := t.LineCount() - 1; last == end && t.LineStart(end) == t.Len() {
-		last-- // the empty line after a final newline isn't one to join
-	}
+	last = min(last, end)
 	l := lineEdits{e: e}
 	for range last - first {
 		t := e.Buf.Text
