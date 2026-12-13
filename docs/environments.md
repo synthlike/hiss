@@ -162,8 +162,8 @@ Avoid `set -x`,
 in its child's output by default, but that isn't a general response-data filter.
 Responses can also contain personal data or credentials.
 
-Run output stays in hiss: Claude doesn't see it unless you paste it. That
-doesn't hide files from the agent or prevent its tools from reading them.
+hiss doesn't send run output to the agent over MCP. The agent can still
+read project files with its own tools.
 
 For a local credentials file, ignore it in Git and source it explicitly with a
 failure check, for example `. ./scripts/env-private.sh || exit 1`. Hiss doesn't

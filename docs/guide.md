@@ -1,36 +1,59 @@
 # Using hiss
 
-The details behind the [README](../README.md): working with Claude, editing,
-and running tests, queries and requests.
+## Connecting an agent
 
-## Working with Claude
+[Register hiss with your MCP client](../README.md#connect-your-agent) and
+start both the editor and the agent in the same project. The client runs
+`hiss mcp` over stdio. The bridge looks for an editor in the nearest Git
+root, falling back to the working directory outside Git.
 
-hiss is optional, and MCP only. Claude edits files with its own tools whether
-hiss is open or not; hiss rereads files on screen when they change (about once
-a second, on focus, and when you switch to them).
+To check the connection, select a few lines in hiss and ask your agent
+to use `get_selection` to explain them. If it reports that hiss is closed,
+check the bridge's working directory and make sure the editor is running.
 
-Several hiss can be open in one project, one for each Claude session. A session
-stays with the hiss that first heard from it. A new one pairs with the newest
-hiss that has no session yet, or else shares the oldest, so open the hiss before
-starting its Claude.
+**Multiple sessions.** Use one editor per project when the client provides
+no session ID. Calls go to the oldest open editor in that project. The
+bridge currently reads `CLAUDE_CODE_SESSION_ID` for Claude Code. Each new
+session pairs with the newest unpaired editor, or the oldest editor if
+all are paired. Open another hiss before starting a second session.
 
-- **Get asked to look.** When a change deserves a look (auth, deletions,
-  migrations, public APIs, changes beyond what you asked, real choices), Claude
-  sends a review like a trail, narrowed to what matters and with notes on what
-  to check, on a line or a range of lines; `:review` (`:rv`) starts one
-  yourself: uncommitted changes, else the last commit, or a revision or range
-  (`:rv HEAD~2`, `:rv main..fix`). `]s` walks the hunks, with what was removed
-  under the new lines. `+` accepts a hunk. `-` rejects it, asking for an optional
-  reason: the old text goes back in your working tree, unsaved edits stay
-  unsaved, and history isn't touched. If the text has changed since, it stays
-  and Claude hears that. `#` comments, and Claude answers as you go, while it
-  waits on the review with `await_review`. The review finishes when every hunk
-  is decided, or with `:rf [word for Claude]`, and Claude gets a report.
-  The summary and `space t` flag deleted files and, for the default
-  review, untracked files in scope. Their contents are omitted.
-  Explicit revisions only cover changes in Git.
-- **Get a tour.** Ask "walk me through the auth flow": Claude shares a trail of
-  steps with notes, which you follow with `]s` and can comment on with `#`.
+**Claude Code permissions.** Optionally run `hiss setup --write` in the
+project to allow hiss tools in `.claude/settings.json`. Other clients
+manage permissions through their own settings.
+
+## Working with an agent
+
+Your agent edits files with its own tools. hiss checks the visible
+file for changes about once a second, on focus and when you switch files.
+
+- **Get a tour.** Ask your agent to walk you through the auth flow in hiss.
+  Follow the steps with `]s` and leave questions with `#`.
+- **Review a change.** Your agent can send a review with notes on specific
+  lines. To start one yourself, use `:review` (`:rv`) for uncommitted changes
+  or the last commit on a clean tree. You can also specify a revision or
+  range (`:rv HEAD~2`, `:rv main..fix`). Use `]s` to move between steps.
+  `+` accepts a hunk. `-` asks for an optional reason before restoring the
+  old text in your working tree. Unsaved edits stay unsaved. Git history
+  stays intact. If the hunk has changed, hiss leaves it in place and tells
+  the agent. Decide every hunk or finish early with `:rf [message]`.
+  The agent can collect the final report with `await_review`.
+  The summary and `space t` flag omitted deleted files and, in the default
+  review, untracked files. Explicit revisions only cover changes in Git.
+- **Explore a trail.** `space t` searches the steps and `space m` maps them.
+  In the map, use `j` and `k` to move, `h` and `l` to fold or expand,
+  and Enter to open the selected location. Tab moves focus to the preview
+  for scrolling. On narrow screens the diff appears below the map.
+- **Review in the map.** A step can show code or the original Git diff.
+  `+` keeps a hunk, `-` opens a rejection prompt and `#` starts a comment.
+  Enter submits the prompt and Esc cancels it. Only changes take a verdict.
+  The next pending hunk opens automatically, even inside a folded group.
+  The map keeps the original patch visible after a decision.
+- **Organize a review over MCP.** In `show_review`, a note can give a hunk
+  a `title` and a `group` such as `Response/Encoding`. Set `context: true`
+  on a note to add a code location instead. With groups or context, steps
+  follow note order. The first matching note determines a hunk's position,
+  overlapping notes share one hunk, and remaining hunks follow in Git order.
+  Ungrouped steps appear under their file paths.
 - **Ask on any line.** Press `#` on a line or selection. Outside an existing
   step, hiss adds a question anchored to those lines. It travels with the
   trail and doesn't count as a hunk. The agent gets the file and line range.
@@ -38,17 +61,17 @@ starting its Claude.
 - **One trail at a time.** An agent can't replace an unfinished review or
   unread comments. `:tc` clears the trail. Both `:tc` and `:rv` ask before
   discarding unfinished work. Press `y` to confirm or Esc to keep it.
-- **Comments reach Claude while it waits.** Nothing wakes Claude after its turn
-  ends: comments you leave then wait until you tell it to look, and it collects
-  them with `await_review`.
+- **Follow up.** Agents waiting with `await_review` receive comments as you
+  leave them. If the turn has ended, tell your agent to check hiss for new
+  comments. It can respond inline with `reply`.
 - **Keep outside changes.** Files without unsaved edits reload when they change
   on disk. If a file with unsaved edits
   changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` brings your
   version back).
 - **Close what you're done with.** `:bc` (`:buffer-close`) closes the file on
   screen unless it has unsaved changes or trail steps.
-- **Point at code.** Select something in hiss, then ask Claude about "this"
-  ("what does this do?"): it can read your selection.
+- **Point at code.** Select a block of code in hiss and ask your agent
+  “What does this do?” It can read the selection with `get_selection`.
 
 | Keys | |
 | --- | --- |
