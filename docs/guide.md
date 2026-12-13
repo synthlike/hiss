@@ -106,12 +106,11 @@ starting its Claude.
 - Files get a language server from a built-in table, the first one on your
   PATH; no config. Install one later and restart hiss to use it.
 
-  | Files | Servers, in order |
+  | Files | Server |
   | --- | --- |
   | Go | gopls |
-  | Solidity | `forge lsp` (checks with solar) |
   | Rust | rust-analyzer |
-  | TypeScript, JavaScript | `tsc --lsp` (TypeScript 7), typescript-language-server |
+  | TypeScript, JavaScript | typescript-language-server |
   | Python | pylsp |
   | C, C++ | clangd |
   | Zig | zls |

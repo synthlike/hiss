@@ -64,7 +64,5 @@ func (e *Editor) close(b *Buffer) {
 		}
 		b.lspOpen = false
 	}
-	if e.related.buf == b || e.related.want.buf == b {
-		e.related = relatedState{}
-	}
+	e.dropJumps(b)
 }

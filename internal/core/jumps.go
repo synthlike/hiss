@@ -75,3 +75,21 @@ func (e *Editor) goJump(p jumpPos) bool {
 	e.revealLine(e.line())
 	return true
 }
+
+// dropJumps removes closed buffer b from the jump list so it can be collected.
+func (e *Editor) dropJumps(b *Buffer) {
+	j := &e.jumps
+	kept := j.list[:0]
+	for idx, p := range j.list {
+		if p.buf == b {
+			b.release(p.at)
+			if idx < j.i {
+				j.i--
+			}
+			continue
+		}
+		kept = append(kept, p)
+	}
+	clear(j.list[len(kept):])
+	j.list = kept
+}

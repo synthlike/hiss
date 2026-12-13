@@ -21,7 +21,6 @@ type langServer interface {
 	Close(path string)
 	Definition(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Location, error)
 	References(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Location, error)
-	Highlights(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Range, error)
 	Symbols(path string, timeout time.Duration) ([]lsp.Symbol, error)
 	Shutdown(timeout time.Duration)
 	UTF8() bool
@@ -78,7 +77,7 @@ func (e *Editor) SyncLSP() {
 		return
 	}
 	for _, b := range e.Bufs {
-		if b.Path == "" || b.lspOpen && b.lspKey == b.syncKey() {
+		if b.Path == "" || b.lspOpen && b.lspVer == b.Version {
 			continue
 		}
 		srv, err := e.serverFor(b.Path)
@@ -98,7 +97,7 @@ func (e *Editor) SyncLSP() {
 			c.Open(b.Path, srv.Lang, s.seq, s.text)
 			b.lspOpen, b.lspName = true, srv.Name()
 		}
-		b.lspKey = b.syncKey()
+		b.lspVer = b.Version
 		b.sent = append(b.sent, s)
 		if len(b.sent) > maxSent { // the server is far behind; its diagnostics for these won't be placed
 			b.sent = b.sent[len(b.sent)-maxSent:]
@@ -108,9 +107,6 @@ func (e *Editor) SyncLSP() {
 
 // maxSent caps the texts kept for placing diagnostics.
 const maxSent = 32
-
-// syncKey changes whenever the text the server should see does.
-func (b *Buffer) syncKey() string { return fmt.Sprint(b.Version) }
 
 // sentText is a text sent to the server: the buffer at version.
 type sentText struct {
@@ -188,7 +184,6 @@ func (e *Editor) SetDiagnostics(d lsp.Diagnostics) {
 	default:
 		s = sentText{version: b.Version, text: b.Text}
 	}
-	b.diagSeq = s.seq
 	for _, x := range b.diags {
 		b.release(x.start)
 		b.release(x.end)
@@ -210,6 +205,9 @@ func (e *Editor) SetDiagnostics(d lsp.Diagnostics) {
 
 // offset converts an LSP position in t to a byte offset, clamping it to the text.
 func offset(t text.Text, p lsp.Position, utf8 bool) int {
+	if p.Line < 0 {
+		return 0
+	}
 	if p.Line >= t.LineCount() {
 		return t.Len()
 	}

@@ -118,7 +118,7 @@ Editing follows Helix: select first, then act.
 | `:` | commands, with hints as you type |
 
 Language servers on your PATH light up diagnostics and go-to-definition for
-Go, Rust, TypeScript, Python, C, Zig and Solidity. No config needed.
+Go, Rust, TypeScript, Python, C and Zig. No config needed.
 
 ## More
 

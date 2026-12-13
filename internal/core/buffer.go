@@ -24,21 +24,19 @@ type Buffer struct {
 	disk    diskState // the file as hiss last read or wrote it
 
 	log     []logged  // the latest edits, for placing diagnostics sent for older versions
-	logFrom int       // the log holds every edit after this version
 	anchors []*anchor // offsets other things point at, kept in step with edits
 
 	diags   []*Diag    // the language server's latest, by start
 	lspOpen bool       // the language server has the buffer open
 	lspName string     // that server's name, once open
-	lspKey  string     // syncKey when last sent
+	lspVer  int        // Buffer.Version when last sent
 	lspSeq  int        // document version last sent
-	diagSeq int        // document version the diagnostics are for
 	sent    []sentText // texts sent to the server, oldest first, for placing its diagnostics
 
 	sel        Selection
 	top        int
 	undo, redo []snapshot
-	used       int // Editor.useSeq when last opened, shown or used by an agent
+	used       int // Editor.useSeq when last opened or shown
 }
 
 type logged struct {
@@ -145,7 +143,6 @@ func (b *Buffer) record(e text.Edit) {
 	b.log = append(b.log, logged{b.Version, e})
 	if len(b.log) >= 2*maxLog { // trimmed in batches, copying so the old array is freed
 		b.log = slices.Clone(b.log[len(b.log)-maxLog:])
-		b.logFrom = b.log[0].version - 1
 	}
 	for _, a := range b.anchors {
 		a.off = e.Map(a.off, false) // text typed at an anchor goes after it

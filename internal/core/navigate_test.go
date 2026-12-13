@@ -74,6 +74,10 @@ func TestLookupDroppedWhenMovedOn(t *testing.T) {
 	}
 }
 
+func rng(line, from, to int) lsp.Range {
+	return lsp.Range{Start: lsp.Position{Line: line, Character: from}, End: lsp.Position{Line: line, Character: to}}
+}
+
 func TestSymbolPicker(t *testing.T) {
 	e := newGoEditor(t, "package a\n\ntype T struct{ A int }\n\nfunc f() {}\n// end\n")
 	f, run := lookupLSP(t, e)

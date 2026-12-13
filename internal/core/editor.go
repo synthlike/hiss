@@ -98,7 +98,6 @@ type Editor struct {
 	jumps     jumpList
 	servers   map[string]langServer // by name; nil if it failed to start
 	installed map[string]bool       // language servers looked up on PATH, by name
-	related   relatedState
 	runs      runState
 	useSeq    int // bumped each time a buffer is used; see Buffer.used
 }

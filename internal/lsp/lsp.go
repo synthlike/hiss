@@ -29,12 +29,7 @@ import (
 type Server struct {
 	Lang string   // the file's LSP language ID, such as "go" or "typescriptreact"
 	Cmd  []string // command and arguments; it speaks LSP on stdio
-	Pull bool     // it doesn't publish diagnostics, so they're asked for after each change
 }
-
-// pullOnly names the servers in the table that only answer diagnostic
-// requests. Servers that do both publish what the requests give and more.
-var pullOnly = map[string]bool{"tsc": true}
 
 // Name is the server's command. One process serves every file that names
 // it, so .ts and .js files share a typescript-language-server.
@@ -48,11 +43,10 @@ type language struct {
 
 var languages = []language{
 	{map[string]string{".go": "go"}, [][]string{{"gopls"}}},
-	{map[string]string{".sol": "solidity"}, [][]string{{"forge", "lsp", "--stdio"}}},
 	{map[string]string{".rs": "rust"}, [][]string{{"rust-analyzer"}}},
 	{map[string]string{".ts": "typescript", ".mts": "typescript", ".cts": "typescript", ".tsx": "typescriptreact",
 		".js": "javascript", ".mjs": "javascript", ".cjs": "javascript", ".jsx": "javascriptreact"},
-		[][]string{{"tsc", "--lsp", "--stdio"}, {"typescript-language-server", "--stdio"}}},
+		[][]string{{"typescript-language-server", "--stdio"}}},
 	{map[string]string{".py": "python", ".pyi": "python"},
 		[][]string{{"pylsp"}}},
 	{map[string]string{".c": "c", ".h": "c", ".cc": "cpp", ".cpp": "cpp", ".cxx": "cpp", ".hh": "cpp", ".hpp": "cpp"},
@@ -68,7 +62,7 @@ func For(path string) []Server {
 		if id, ok := l.ids[ext]; ok {
 			srvs := make([]Server, len(l.cmds))
 			for i, cmd := range l.cmds {
-				srvs[i] = Server{Lang: id, Cmd: cmd, Pull: pullOnly[cmd[0]]}
+				srvs[i] = Server{Lang: id, Cmd: cmd}
 			}
 			return srvs
 		}
@@ -150,7 +144,6 @@ type Client struct {
 	once   sync.Once
 	exited chan struct{} // closed when the process exits; nil without one
 	kill   func()
-	pull   bool // ask for diagnostics after each open and change
 
 	mu    sync.Mutex
 	queue []outgoing
@@ -189,12 +182,17 @@ func Start(srv Server, root string, diags func(Diagnostics)) (*Client, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := newClient(out, in, root, diags)
-	c.pull = srv.Pull
-	c.exited = make(chan struct{})
-	c.kill = func() { cmd.Process.Kill() }
+	c := &Client{w: in, diags: diags, root: root, wake: make(chan struct{}, 1),
+		dead: make(chan struct{}), exited: make(chan struct{}), calls: map[int]chan reply{},
+		kill: func() {
+			in.Close()
+			cmd.Process.Kill()
+		}}
+	go c.readLoop(out)
+	go c.writeLoop()
 	go func() {
 		err := cmd.Wait()
+		in.Close()
 		c.fail(fmt.Errorf("%s exited: %v", srv.Cmd[0], err))
 		close(c.exited)
 	}()
@@ -230,13 +228,10 @@ func (c *Client) Open(path, lang string, version int, t text.Text) {
 		return notification("textDocument/didOpen", map[string]any{"textDocument": map[string]any{
 			"uri": URI(path), "languageId": lang, "version": version, "text": string(t.Bytes())}})
 	}})
-	c.pullDiags(path, version)
 }
 
 // Change sends a document's whole text at version. A change still queued for
 // the same document is replaced, so a slow server only sees the latest text.
-// With a diagnostics request queued after it, it isn't, so the request is
-// answered for the text it names.
 func (c *Client) Change(path string, version int, t text.Text) {
 	uri := URI(path)
 	c.send(outgoing{change: uri, build: func() any {
@@ -244,32 +239,6 @@ func (c *Client) Change(path string, version int, t text.Text) {
 			"textDocument":   map[string]any{"uri": uri, "version": version},
 			"contentChanges": []any{map[string]any{"text": string(t.Bytes())}}})
 	}})
-	c.pullDiags(path, version)
-}
-
-// pullDiags asks a server that doesn't publish diagnostics for the
-// document's, and hands them on as if published for version.
-func (c *Client) pullDiags(path string, version int) {
-	if !c.pull || c.diags == nil {
-		return
-	}
-	ch := c.call("textDocument/diagnostic", map[string]any{"textDocument": map[string]any{"uri": URI(path)}})
-	go func() {
-		var r reply
-		select {
-		case r = <-ch:
-		case <-c.dead:
-			return
-		}
-		var rep struct {
-			Kind  string       `json:"kind"`
-			Items []Diagnostic `json:"items"`
-		}
-		if r.err != nil || json.Unmarshal(r.result, &rep) != nil || rep.Kind != "full" {
-			return
-		}
-		c.diags(Diagnostics{Path: path, Version: version, UTF8: c.UTF8(), Diags: rep.Items})
-	}()
 }
 
 // Close tells the server a document is no longer open.
@@ -292,30 +261,6 @@ func (c *Client) References(path string, pos Position, timeout time.Duration) ([
 	return c.locations("textDocument/references", map[string]any{
 		"textDocument": map[string]any{"uri": URI(path)}, "position": pos,
 		"context": map[string]any{"includeDeclaration": true}}, timeout)
-}
-
-// Highlights asks which ranges in path relate to the symbol or keyword at
-// pos: other uses of an identifier, or a function's results and returns.
-// It waits up to timeout for the answer.
-func (c *Client) Highlights(path string, pos Position, timeout time.Duration) ([]Range, error) {
-	r, err := c.wait("textDocument/documentHighlight", map[string]any{
-		"textDocument": map[string]any{"uri": URI(path)}, "position": pos}, timeout)
-	if err != nil {
-		return nil, err
-	}
-	var hs []struct {
-		Range Range `json:"range"`
-	}
-	if res := bytes.TrimSpace(r); len(res) > 0 && string(res) != "null" {
-		if err := json.Unmarshal(res, &hs); err != nil {
-			return nil, err
-		}
-	}
-	out := make([]Range, len(hs))
-	for i, h := range hs {
-		out[i] = h.Range
-	}
-	return out, nil
 }
 
 // Symbols asks for the symbols in path, in the order the server lists them,
@@ -383,12 +328,15 @@ func (c *Client) locations(method string, params any, timeout time.Duration) ([]
 func (c *Client) wait(method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	id, ch := c.call(method, params)
 	var r reply
 	select {
-	case r = <-c.call(method, params):
+	case r = <-ch:
 	case <-c.dead:
+		c.dropCall(id)
 		return nil, c.Err()
 	case <-ctx.Done():
+		c.dropCall(id)
 		return nil, errors.New("no answer from the language server")
 	}
 	return r.result, r.err
@@ -433,11 +381,14 @@ func parseLocations(res json.RawMessage) ([]Location, error) {
 func (c *Client) Shutdown(timeout time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout) // stays done, unlike a time.After channel
 	defer cancel()
+	id, ch := c.call("shutdown", nil)
 	select {
-	case <-c.call("shutdown", nil):
+	case <-ch:
 		c.send(outgoing{build: func() any { return notification("exit", nil) }})
 	case <-c.dead:
+		c.dropCall(id)
 	case <-ctx.Done():
+		c.dropCall(id)
 	}
 	gone := c.exited // the process, or without one the server closing the connection
 	if gone == nil {
@@ -470,8 +421,8 @@ func (c *Client) send(m outgoing) {
 	}
 }
 
-// call queues a request and returns a channel that receives its reply.
-func (c *Client) call(method string, params any) <-chan reply {
+// call queues a request and returns its id and a channel that receives its reply.
+func (c *Client) call(method string, params any) (int, <-chan reply) {
 	ch := make(chan reply, 1)
 	c.mu.Lock()
 	c.next++
@@ -479,7 +430,13 @@ func (c *Client) call(method string, params any) <-chan reply {
 	c.calls[id] = ch
 	c.mu.Unlock()
 	c.send(outgoing{build: func() any { return request(id, method, params) }})
-	return ch
+	return id, ch
+}
+
+func (c *Client) dropCall(id int) {
+	c.mu.Lock()
+	delete(c.calls, id)
+	c.mu.Unlock()
 }
 
 func (c *Client) fail(err error) {
@@ -537,19 +494,25 @@ func (c *Client) handshake() error {
 				"publishDiagnostics": map[string]any{"versionSupport": true},
 				"definition":         map[string]any{},
 				"references":         map[string]any{},
-				"documentHighlight":  map[string]any{},
 				"documentSymbol":     map[string]any{"hierarchicalDocumentSymbolSupport": true},
 			},
 		},
 	}))
 	if err != nil {
+		c.dropCall(id)
 		return err
 	}
+	timer := time.NewTimer(30 * time.Second)
+	defer timer.Stop()
 	var r reply
 	select {
 	case r = <-ch:
 	case <-c.dead:
+		c.dropCall(id)
 		return c.Err()
+	case <-timer.C:
+		c.dropCall(id)
+		return errors.New("language server initialize timed out")
 	}
 	if r.err != nil {
 		return r.err

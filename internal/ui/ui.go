@@ -28,7 +28,6 @@ var (
 	styleDim       = tcell.StyleDefault.Dim(true)
 	styleSel       = tcell.StyleDefault.Background(color.Navy)
 	styleMatch     = tcell.StyleDefault.Background(color.Olive).Foreground(color.Black)
-	styleRelated   = tcell.StyleDefault.Background(tcell.NewRGBColor(0x44, 0x44, 0x44)) // only its background is used
 	styleMenu      = tcell.StyleDefault.Background(color.DarkSlateGray)
 	styleMenuKey   = styleMenu.Bold(true).Foreground(color.Yellow)
 	styleRemoved   = tcell.StyleDefault.Foreground(color.Red)
@@ -81,7 +80,6 @@ func Run(ed *core.Editor, scr tcell.Screen, reqs <-chan func(*core.Editor)) {
 			scr.Beep()
 		}
 		ed.SyncLSP()
-		ed.UpdateRelated()
 		scr.Clear()
 		Draw(scr, ed)
 		scr.Show()
@@ -155,7 +153,6 @@ func Draw(s Screen, ed *core.Editor) {
 	from, to := ed.SelRange()
 	matches := ed.Matches(t.LineStart(ed.Top), t.LineEnd(min(ed.Top+h, t.LineCount()-1)))
 	inMatch := func(off int) bool { return inSpans(matches, off) }
-	related := ed.Related()
 	diags := ed.Buf.Diags()
 	ranged := ed.TrailLines()     // lines inside trail steps on a range
 	lineSeverity := map[int]int{} // the most severe diagnostic starting on each line
@@ -247,9 +244,6 @@ func Draw(s Screen, ed *core.Editor) {
 				default:
 					if base == styleText {
 						st = syn(off) // plain lines get syntax colours; diff lines keep theirs
-					}
-					if inSpans(related, off) {
-						st = st.Background(styleRelated.GetBackground())
 					}
 				}
 				if sev := diagAt(off); sev != 0 {

@@ -20,7 +20,6 @@ type sent struct {
 type fakeServer struct {
 	sent  []sent
 	locs  []lsp.Location // the answer to Definition and References
-	hls   []lsp.Range    // the answer to Highlights
 	syms  []lsp.Symbol   // the answer to Symbols
 	asked []lsp.Position
 }
@@ -42,11 +41,6 @@ func (f *fakeServer) Definition(_ string, pos lsp.Position, _ time.Duration) ([]
 
 func (f *fakeServer) References(path string, pos lsp.Position, timeout time.Duration) ([]lsp.Location, error) {
 	return f.Definition(path, pos, timeout)
-}
-
-func (f *fakeServer) Highlights(_ string, pos lsp.Position, _ time.Duration) ([]lsp.Range, error) {
-	f.asked = append(f.asked, pos)
-	return f.hls, nil
 }
 
 func (f *fakeServer) Symbols(string, time.Duration) ([]lsp.Symbol, error) { return f.syms, nil }
@@ -223,7 +217,7 @@ func TestServerForTakesTheFirstOnPath(t *testing.T) {
 	e = newEditor(t, "")
 	installed = nil
 	_, err = e.serverFor("a.ts")
-	if want := "install tsc or typescript-language-server"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "install typescript-language-server"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 }
@@ -244,7 +238,7 @@ func TestOneServerForTypeScriptAndJavaScript(t *testing.T) {
 		}
 	}
 	e.SyncLSP()
-	if !slices.Equal(started, []string{"tsc"}) {
-		t.Errorf("started %v, want one tsc", started)
+	if !slices.Equal(started, []string{"typescript-language-server"}) {
+		t.Errorf("started %v, want one typescript-language-server", started)
 	}
 }

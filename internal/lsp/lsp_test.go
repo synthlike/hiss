@@ -142,33 +142,6 @@ func TestQueuedChangesCoalesce(t *testing.T) {
 	s.expect("textDocument/didClose") // not a second didChange
 }
 
-func TestPulledDiagnostics(t *testing.T) {
-	got := make(chan Diagnostics, 1)
-	c, s := newFake(t, func(d Diagnostics) { got <- d })
-	c.pull = true
-	t0 := text.New([]byte("a"))
-	c.Open("/proj/a.ts", "typescript", 1, t0)
-	c.Change("/proj/a.ts", 2, t0.Insert(1, []byte("b")))
-	s.initialize("")
-	s.expect("textDocument/didOpen")
-	s.expect("textDocument/diagnostic")
-	if got := changedText(t, s.expect("textDocument/didChange")); got != "ab" {
-		t.Errorf("change text = %q", got)
-	}
-	m := s.expect("textDocument/diagnostic")
-	s.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{"kind": "full", "items": []any{map[string]any{
-		"range":   map[string]any{"start": map[string]any{"line": 0, "character": 1}, "end": map[string]any{"line": 0, "character": 2}},
-		"message": "Cannot find name 'ab'."}}}})
-	select {
-	case d := <-got:
-		if d.Path != "/proj/a.ts" || d.Version != 2 || d.UTF8 || len(d.Diags) != 1 || d.Diags[0].Message != "Cannot find name 'ab'." {
-			t.Errorf("diagnostics = %+v", d)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("no diagnostics")
-	}
-}
-
 func TestDiagnosticsAndServerRequests(t *testing.T) {
 	got := make(chan Diagnostics, 1)
 	_, s := newFake(t, func(d Diagnostics) { got <- d })
@@ -268,35 +241,6 @@ func TestLocations(t *testing.T) {
 	}
 }
 
-func TestHighlights(t *testing.T) {
-	c, s := newFake(t, nil)
-	s.initialize("utf-8")
-	type result struct {
-		hs  []Range
-		err error
-	}
-	got := make(chan result, 1)
-	go func() {
-		hs, err := c.Highlights("/proj/a.go", Position{1, 2}, 2*time.Second)
-		got <- result{hs, err}
-	}()
-	m := s.expect("textDocument/documentHighlight")
-	rng := map[string]any{"start": map[string]any{"line": 4, "character": 5}, "end": map[string]any{"line": 4, "character": 6}}
-	s.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": []any{map[string]any{"range": rng, "kind": 2}}})
-	if r := <-got; r.err != nil || len(r.hs) != 1 || r.hs[0].Start != (Position{4, 5}) {
-		t.Errorf("Highlights = %+v, %v", r.hs, r.err)
-	}
-	go func() {
-		hs, err := c.Highlights("/proj/a.go", Position{}, 2*time.Second)
-		got <- result{hs, err}
-	}()
-	m = s.expect("textDocument/documentHighlight")
-	s.send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": nil})
-	if r := <-got; r.err != nil || len(r.hs) != 0 {
-		t.Errorf("Highlights for null = %+v, %v", r.hs, r.err)
-	}
-}
-
 func TestParseSymbols(t *testing.T) {
 	sel := `"selectionRange":{"start":{"line":6,"character":5},"end":{"line":6,"character":6}}`
 	tree := `[{"name":"T","kind":23,` + sel + `,"children":[{"name":"A","kind":8,` + sel + `}]},{"name":"f","kind":12,` + sel + `}]`
@@ -350,10 +294,9 @@ func TestURIRoundTrip(t *testing.T) {
 func TestFor(t *testing.T) {
 	for _, c := range []struct{ path, lang, first string }{
 		{"/p/a.go", "go", "gopls"},
-		{"/p/A.sol", "solidity", "forge"},
 		{"/p/main.rs", "rust", "rust-analyzer"},
-		{"/p/app.tsx", "typescriptreact", "tsc"},
-		{"/p/index.js", "javascript", "tsc"},
+		{"/p/app.tsx", "typescriptreact", "typescript-language-server"},
+		{"/p/index.js", "javascript", "typescript-language-server"},
 		{"/p/x.py", "python", "pylsp"},
 		{"/p/x.hpp", "cpp", "clangd"},
 	} {
@@ -364,9 +307,6 @@ func TestFor(t *testing.T) {
 	}
 	if srvs := For("/p/notes.txt"); srvs != nil {
 		t.Errorf("For(notes.txt) = %+v, want none", srvs)
-	}
-	if srvs := For("/p/a.ts"); len(srvs) != 2 || srvs[1].Name() != "typescript-language-server" {
-		t.Errorf("typescript servers = %+v, want typescript-language-server second", srvs)
 	}
 }
 
@@ -434,10 +374,6 @@ func TestGoplsDefinition(t *testing.T) {
 	locs, err = c.References(path, Position{4, 5}, 30*time.Second)
 	if err != nil || len(locs) != 2 {
 		t.Errorf("References = %+v, %v", locs, err)
-	}
-	hs, err := c.Highlights(path, Position{2, 0}, 30*time.Second) // func: itself and its return
-	if err != nil || len(hs) != 2 {
-		t.Errorf("Highlights = %+v, %v", hs, err)
 	}
 	syms, err := c.Symbols(path, 30*time.Second)
 	if err != nil || len(syms) != 2 || syms[0].Name != "f" || KindName(syms[1].Kind) != "function" {
