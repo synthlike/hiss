@@ -8,18 +8,23 @@ import (
 
 // PickItem is one row of a picker.
 type PickItem struct {
-	Label  string // e.g. "internal/core/editor.go:42"
-	Detail string // shown dimmed after the label; also matched
-	Run    func(*Editor)
+	step     int
+	location string
+	Label    string // e.g. "internal/core/editor.go:42"
+	Detail   string // shown dimmed after the label; also matched
+	Run      func(*Editor)
 }
 
 // Picker is a fuzzy-filtered list shown over the editor. Typing filters it,
 // up/down move, enter runs the selected item, esc closes it.
 type Picker struct {
-	Title    string
-	Items    []PickItem
-	Query    string
-	Selected int // index into Matches()
+	trail     *Trail
+	Filtering bool
+	Map       []MapNode
+	Title     string
+	Items     []PickItem
+	Query     string
+	Selected  int // index into Map or Matches()
 
 	matched  bool // matches holds the result for matchedQ
 	matchedQ string
@@ -81,6 +86,9 @@ func fuzzy(query, s string) (score int, ok bool) {
 
 func (e *Editor) pickerKey(k string) {
 	p := e.Picker
+	if p.trail != nil && e.trailKey(k) {
+		return
+	}
 	n := len(p.Matches())
 	switch k {
 	case "esc", "C-c":

@@ -9,6 +9,7 @@ import (
 // at a line or a range of lines and explains it. Steps are anchored to the text, so they move with
 // edits, and the user can comment on a step to ask for more.
 type Trail struct {
+	view                  trailView
 	Agent, Session, Title string
 	Steps                 []*Step
 	hunks                 int    // original review steps, before user questions
@@ -21,6 +22,7 @@ type Trail struct {
 
 // Step is one stop on a trail.
 type Step struct {
+	Title    string
 	N        int // 1-based position in the trail
 	Buf      *Buffer
 	at       *anchor // start of the step's line
@@ -43,10 +45,11 @@ type Step struct {
 
 // StepInput is a step as an agent describes it.
 type StepInput struct {
-	Path string // absolute
-	Line int    // 1-based
-	End  int    // 1-based last line of a range; 0 for just Line
-	Note string
+	ID, Parent, Title string
+	Path              string // absolute
+	Line              int    // 1-based
+	End               int    // 1-based last line of a range; 0 for just Line
+	Note              string
 }
 
 // Line returns the step's current 0-based line.
@@ -73,10 +76,15 @@ func (e *Editor) ShowTrail(agent, title string, steps []StepInput) error {
 	if why := e.trailBusy(); why != "" {
 		return fmt.Errorf("%s. Collect comments with await_review and wait for the user", why)
 	}
+	var view trailView
+	if err := view.build(steps); err != nil {
+		return err
+	}
 	t, err := e.newTrail(agent, title, steps)
 	if err != nil {
 		return err
 	}
+	t.view = view
 	if s := e.Caller(); s != nil {
 		t.Session = s.ID
 	}
@@ -92,6 +100,7 @@ func (e *Editor) ShowTrail(agent, title string, steps []StepInput) error {
 // newTrail builds a trail, opening the files it visits in the background.
 func (e *Editor) newTrail(agent, title string, steps []StepInput) (*Trail, error) {
 	t := &Trail{Agent: agent, Title: title, current: -1}
+
 	for i, in := range steps {
 		b, err := e.OpenBuffer(in.Path)
 		if err != nil {
@@ -99,7 +108,7 @@ func (e *Editor) newTrail(agent, title string, steps []StepInput) (*Trail, error
 			return nil, err
 		}
 		line := min(max(in.Line-1, 0), b.Text.LineCount()-1)
-		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note}
+		s := &Step{N: i + 1, Buf: b, at: b.anchor(b.Text.LineStart(line)), Note: in.Note, Title: oneLine(in.Title)}
 		last := b.Text.LineCount() - 1
 		if last > 0 && b.Text.LineStart(last) == b.Text.Len() {
 			last-- // not the empty line after a final newline
@@ -115,6 +124,9 @@ func (e *Editor) newTrail(agent, title string, steps []StepInput) (*Trail, error
 func (e *Editor) setTrail(t *Trail) {
 	if e.trail != nil {
 		e.trail.release()
+	}
+	if e.Picker != nil && e.Picker.trail != nil {
+		e.Picker = nil
 	}
 	e.trail = t
 }
@@ -228,10 +240,23 @@ func (e *Editor) openTrailPicker() {
 		p.Title += " · " + t.Omitted
 	}
 	for i, s := range t.Steps {
+		detail := oneLine(s.Note)
+		if s.Title != "" {
+			detail = oneLine(s.Title + "  " + detail)
+		}
+		loc := e.relName(s.Buf) + ":" + s.lines()
 		p.Items = append(p.Items, PickItem{
-			Label: fmt.Sprintf("%d. %s:%s", s.N, e.relName(s.Buf), s.lines()), Detail: oneLine(s.Note),
+			Label: fmt.Sprintf("%d. %s", s.N, loc), Detail: detail,
+			step: i, location: loc,
 			Run: func(e *Editor) { e.goToStep(i) },
 		})
+	}
+	if !t.review && len(t.Steps) > 0 {
+		p.trail = t
+		p.Selected = t.view.selected
+		if t.view.diagram {
+			p.showMap(p.Selected)
+		}
 	}
 	e.Picker = p
 }
@@ -253,6 +278,7 @@ func (e *Editor) stepTrail(dir int) {
 func (e *Editor) goToStep(i int) {
 	t := e.trail
 	t.current = i
+	t.view.selected = i
 	s := t.Steps[i]
 	e.pushJump()
 	e.SwitchTo(s.Buf)

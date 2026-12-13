@@ -58,3 +58,40 @@ func TestDrawTrail(t *testing.T) {
 		t.Error("trail still drawn after :tc")
 	}
 }
+
+func TestDrawTrailMap(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tx.go")
+	if err := os.WriteFile(path, []byte("a\nb\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := core.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.New(b)
+	e.Root = filepath.Dir(path)
+	e.Resize(60, 12)
+	if err := e.ShowTrail("agent", "Tempo", []core.StepInput{
+		{Path: path, ID: "batch", Title: "Batch checkpoint"},
+		{Path: path, Parent: "batch", Title: "Call 1 succeeds"},
+		{Path: path, Parent: "batch", ID: "fail", Title: "Call 2 reverts"},
+		{Path: path, Parent: "fail", Line: 2, Title: "Rollback batch"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"space", "t", "j", "j", "j"} {
+		e.HandleKey(k)
+	}
+	g := newGrid(60, 12)
+	Draw(g, e)
+	for y, want := range map[int]string{1: "Batch checkpoint", 2: "│", 3: "├── Call 1 succeeds", 4: "└── Call 2 reverts", 5: "│", 6: "▼", 7: "Rollback batch", 11: "4/4  tx.go:2"} {
+		if !strings.Contains(g.row(y), want) {
+			t.Errorf("row %d: %q, want %q", y, g.row(y), want)
+		}
+	}
+	g = newGrid(35, 5)
+	Draw(g, e)
+	if !strings.Contains(g.row(3), "Rollback batch") {
+		t.Errorf("scrolled selection: %q", g.row(3))
+	}
+}

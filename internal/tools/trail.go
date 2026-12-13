@@ -11,6 +11,13 @@ import (
 )
 
 type StepIn struct {
+	NoteIn
+	ID     string `json:"id,omitempty" jsonschema:"unique step ID for linking children"`
+	Parent string `json:"parent,omitempty" jsonschema:"ID of the parent step in the map"`
+	Title  string `json:"title,omitempty" jsonschema:"short label for the map"`
+}
+
+type NoteIn struct {
 	Path string `json:"path" jsonschema:"absolute path, or relative to the project root"`
 	Line int    `json:"line,omitempty" jsonschema:"1-based line (default 1)"`
 	End  int    `json:"end_line,omitempty" jsonschema:"1-based last line of a range starting at line, inclusive; omit for one line"`
@@ -33,7 +40,7 @@ func (o ShowTrailOut) Text() string {
 const maxSteps = 500
 
 // checkRange refuses a step or note (what, at index i) whose range ends before it starts.
-func checkRange(what string, i int, s StepIn) error {
+func checkRange(what string, i int, s NoteIn) error {
 	if s.End != 0 && s.End < max(s.Line, 1) {
 		return fmt.Errorf("%s %d: end_line %d is before line %d", what, i+1, s.End, max(s.Line, 1))
 	}
@@ -50,7 +57,7 @@ func showTrail(ed *core.Editor, agent string, in ShowTrailIn) (ShowTrailOut, err
 	var steps []core.StepInput
 	var missing []string
 	for i, s := range in.Steps {
-		if err := checkRange("step", i, s); err != nil {
+		if err := checkRange("step", i, s.NoteIn); err != nil {
 			return ShowTrailOut{}, err
 		}
 		p := resolve(ed, s.Path)
@@ -58,7 +65,7 @@ func showTrail(ed *core.Editor, agent string, in ShowTrailIn) (ShowTrailOut, err
 			missing = append(missing, s.Path)
 			continue
 		}
-		steps = append(steps, core.StepInput{Path: p, Line: max(s.Line, 1), End: s.End, Note: s.Note})
+		steps = append(steps, core.StepInput{Path: p, Line: max(s.Line, 1), End: s.End, Note: s.Note, ID: s.ID, Parent: s.Parent, Title: s.Title})
 	}
 	if len(missing) > 0 {
 		return ShowTrailOut{}, fmt.Errorf("these paths don't exist: %s", strings.Join(missing, ", "))
@@ -73,7 +80,7 @@ type ShowReviewIn struct {
 	Title string   `json:"title" jsonschema:"what the user is reviewing, e.g. 'retry logic for the importer'"`
 	Rev   string   `json:"rev,omitempty" jsonschema:"a commit or a range such as main..HEAD; by default uncommitted changes, or the last commit if there are none"`
 	Paths []string `json:"paths,omitempty" jsonschema:"files or directories to include; all of the change if empty"`
-	Notes []StepIn `json:"notes,omitempty" jsonschema:"what to look at in particular: each note goes on the hunk holding its line, or on every hunk its range overlaps, in the file as it is now"`
+	Notes []NoteIn `json:"notes,omitempty" jsonschema:"what to look at in particular: each note goes on the hunk holding its line, or on every hunk its range overlaps, in the file as it is now"`
 }
 
 type ShowReviewOut struct {
@@ -135,5 +142,6 @@ var showTrailTool = define(&mcp.Tool{
 		"note), such as a flow, call sites, or places a change affects. Use a range (end_line) when the point is a " +
 		"block, such as a function or a loop. The user steps through it in the editor (]s, space t), sees each note " +
 		"by its lines, and can comment on a step; answer with reply (step). " +
+		"For a map, give steps short titles and link children by parent ID. One child continues a sequence, siblings branch. Keep steps in reading order. " +
 		"Prefer this to listing file:line references in chat. A new trail replaces the previous one.",
 }, showTrail)

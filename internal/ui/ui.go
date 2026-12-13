@@ -143,6 +143,10 @@ var keyNames = map[tcell.Key]string{
 // Draw paints the editor onto s, which the caller has cleared.
 func Draw(s Screen, ed *core.Editor) {
 	w, h := s.Size()
+	if ed.Picker != nil && ed.Picker.Map != nil {
+		drawMap(s, w, h, ed.Picker)
+		return
+	}
 	t := ed.Buf.Text
 	trailAbove, trailRows := ed.TrailNotes()
 	reviewed := ed.ReviewLines() // lines a review hunk added
