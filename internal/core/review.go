@@ -46,9 +46,9 @@ type diffHunk struct {
 var hunkHeader = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 // parseDiff reads git's unified diff, made with --no-prefix, and also returns
-// how many files it deleted. Hunks are read by their line counts, because a
+// which files it deleted. Hunks are read by their line counts, because a
 // removed "-- x" reads just like a file header.
-func parseDiff(diff string) (hunks []diffHunk, deleted int) {
+func parseDiff(diff string) (hunks []diffHunk, deleted []string) {
 	lines := strings.Split(diff, "\n")
 	count := func(s string) int {
 		if s == "" {
@@ -58,9 +58,21 @@ func parseDiff(diff string) (hunks []diffHunk, deleted int) {
 		return n
 	}
 	path, created := "", false
+	header := ""
 	for i := 0; i < len(lines); {
 		l := lines[i]
 		i++
+		if names, ok := strings.CutPrefix(l, "diff --git "); ok {
+			header = names
+			path = ""
+			continue
+		}
+		// Empty and binary deletions have no ---/+++ pair. With --no-prefix
+		// the old and new names in a deletion header are identical, even with spaces.
+		if strings.HasPrefix(l, "deleted file mode ") && header != "" {
+			deleted = append(deleted, diffPath(header[:len(header)/2]))
+			continue
+		}
 		if name, ok := strings.CutPrefix(l, "--- "); ok {
 			created = diffPath(name) == "/dev/null"
 			continue
@@ -69,7 +81,6 @@ func parseDiff(diff string) (hunks []diffHunk, deleted int) {
 			path = diffPath(name)
 			if path == "/dev/null" {
 				path = ""
-				deleted++
 			}
 			continue
 		}
@@ -231,20 +242,39 @@ func (e *Editor) reviewDiffOf(r *reviewScope) (diff, title string, err error) {
 	return diff, title, nil
 }
 
-// buildReview makes the trail for r, without showing it. left says what it
-// couldn't include, and unmatched counts notes for no hunk.
-func (e *Editor) buildReview(r *reviewScope) (t *Trail, left string, unmatched int, err error) {
+// buildReview makes the trail for r, without showing it. unmatched counts notes for no hunk.
+func (e *Editor) buildReview(r *reviewScope) (t *Trail, unmatched int, err error) {
 	switch {
 	case e.Root == "":
-		return nil, "", 0, errors.New("no project")
+		return nil, 0, errors.New("no project")
 	case strings.HasPrefix(r.Rev, "-"):
-		return nil, "", 0, errors.New(r.Rev + " isn't a revision")
+		return nil, 0, errors.New(r.Rev + " isn't a revision")
 	}
 	diff, title, err := e.reviewDiffOf(r)
 	if err != nil {
-		return nil, "", 0, err
+		return nil, 0, err
 	}
 	hunks, deleted := parseDiff(diff)
+	var omitted []string
+	countFiles := func(paths []string, kind string) {
+		count := 0
+		for _, name := range paths {
+			if name != "" && r.covers(filepath.Join(e.Root, name)) {
+				count++
+			}
+		}
+		if count > 0 {
+			omitted = append(omitted, plural(count, kind+" file"))
+		}
+	}
+	if r.Rev == "" {
+		names, err := git(e.Root, "ls-files", "--others", "--exclude-standard", "-z", "--")
+		if err != nil {
+			return nil, 0, err
+		}
+		countFiles(strings.Split(names, "\x00"), "untracked")
+	}
+	countFiles(deleted, "deleted")
 	var steps []StepInput
 	var kept []diffHunk
 	used := map[int]bool{}
@@ -269,19 +299,26 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, left string, unmatched i
 		steps = append(steps, StepInput{Path: path, Line: h.line, Note: note})
 		kept = append(kept, h)
 	}
+	if missing > 0 {
+		omitted = append(omitted, plural(missing, "hunk")+" with no file")
+	}
+	if over > 0 {
+		omitted = append(omitted, plural(over, "extra hunk"))
+	}
 	if len(steps) == 0 {
-		if deleted > 0 {
-			return nil, "", 0, fmt.Errorf("nothing to review in %s but %s", title, plural(deleted, "deleted file"))
+		if len(omitted) > 0 {
+			return nil, 0, fmt.Errorf("nothing to review in %s but %s", title, strings.Join(omitted, ", "))
 		}
-		return nil, "", 0, errors.New("nothing to review in " + title)
+		return nil, 0, errors.New("nothing to review in " + title)
 	}
 	if r.Title != "" {
 		title = r.Title
 	}
 	if t, err = e.newTrail(r.Agent, title, steps); err != nil {
-		return nil, "", 0, err
+		return nil, 0, err
 	}
 	t.review = true
+	t.hunks = len(steps)
 	s := e.Caller()
 	if ss := e.Sessions(); s == nil && len(ss) > 0 {
 		s = ss[0]
@@ -297,37 +334,49 @@ func (e *Editor) buildReview(r *reviewScope) (t *Trail, left string, unmatched i
 			s.Removed = append(s.Removed[:maxRemoved:maxRemoved], fmt.Sprintf("… %d more", n))
 		}
 	}
-	if n := deleted + missing; n > 0 {
-		left = fmt.Sprintf("; %d with no file left to show", n)
+	if len(omitted) > 0 {
+		t.Omitted = strings.Join(omitted, ", ") + " not shown"
 	}
-	if over > 0 {
-		left += fmt.Sprintf("; the first %d only", maxReviewSteps)
+	return t, len(r.Notes) - len(used), nil
+}
+
+func (t *Trail) reviewSummary() string {
+	summary := plural(t.hunks, "hunk")
+	if t.Omitted != "" {
+		summary += " · " + t.Omitted
 	}
-	return t, left, len(r.Notes) - len(used), nil
+	return summary
 }
 
 // review starts the user's own review of rev (:review).
 func (e *Editor) review(rev string) {
-	t, left, _, err := e.buildReview(&reviewScope{Agent: DefaultAgent, Rev: rev})
+	e.confirmTrail(func(e *Editor) { e.startReview(rev) })
+}
+
+func (e *Editor) startReview(rev string) {
+	t, _, err := e.buildReview(&reviewScope{Agent: DefaultAgent, Rev: rev})
 	if err != nil {
 		e.Msg = "review: " + err.Error()
 		return
 	}
 	e.setTrail(t)
 	e.goToStep(0)
-	e.Msg = fmt.Sprintf("%s: %s (]s to walk it, + - # on a hunk)%s", t.Title, plural(len(t.Steps), "hunk"), left)
+	e.Msg = fmt.Sprintf("%s: %s (]s to walk it, + - # on a hunk)", t.Title, t.reviewSummary())
 }
 
 // ShowReview sends the user a review from an agent and, unless they're busy
 // typing or picking, takes them to its first hunk. It returns the number of
 // hunks and of notes that matched none.
 func (e *Editor) ShowReview(agent, title, rev string, paths []string, notes []StepInput) (int, int, error) {
-	t, _, unmatched, err := e.buildReview(&reviewScope{Agent: agent, Title: title, Rev: rev, Paths: paths, Notes: notes})
+	if why := e.trailBusy(); why != "" {
+		return 0, 0, fmt.Errorf("%s. Collect comments with await_review and wait for the user", why)
+	}
+	t, unmatched, err := e.buildReview(&reviewScope{Agent: agent, Title: title, Rev: rev, Paths: paths, Notes: notes})
 	if err != nil {
 		return 0, 0, err
 	}
 	e.setTrail(t)
-	e.notify(agent, fmt.Sprintf("sent a review: %s, %s (]s to walk it)", t.Title, plural(len(t.Steps), "hunk")))
+	e.notify(agent, fmt.Sprintf("sent a review: %s, %s (]s to walk it)", t.Title, t.reviewSummary()))
 	if e.idle() {
 		e.goToStep(0)
 		e.scroll()
@@ -377,7 +426,11 @@ func (e *Editor) reviewStep() *Step {
 	if e.trail == nil || !e.trail.review {
 		return nil
 	}
-	return e.stepAtCursor()
+	s := e.stepAtCursor()
+	if s != nil && s.Question {
+		return nil
+	}
+	return s
 }
 
 // decideStep accepts or rejects a review's hunk and goes to the next open one.
@@ -412,8 +465,8 @@ func (e *Editor) decideStep(s *Step, accept bool, reason string) {
 		s.Thread = append(s.Thread, Comment{Author: You, Text: tell})
 	}
 	msg := e.Msg
-	for i := range t.Steps {
-		if n := (s.N + i) % len(t.Steps); t.Steps[n].Verdict == "" {
+	for i := range t.hunks {
+		if n := (s.N + i) % t.hunks; t.Steps[n].Verdict == "" {
 			e.goToStep(n)
 			e.Msg = msg
 			return
@@ -492,7 +545,7 @@ func (t *Trail) tally() string {
 			r++
 		}
 	}
-	return fmt.Sprintf("%d %s, %d %s, %d not reviewed", a, Accepted, r, Rejected, len(t.Steps)-a-r)
+	return fmt.Sprintf("%d %s, %d %s, %d not reviewed", a, Accepted, r, Rejected, t.hunks-a-r)
 }
 
 // report is what the agent is told when the review finishes.

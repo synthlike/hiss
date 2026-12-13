@@ -73,7 +73,7 @@ func TestTrail(t *testing.T) {
 		t.Errorf("clear: trail=%v anchors=%d, %d of them jumps", e.trail, len(f.anchors), jumps)
 	}
 	e.execute("comment anyone?")
-	if !strings.HasPrefix(e.Msg, "nothing to comment on") {
+	if e.trail == nil || !e.trail.Steps[0].Question {
 		t.Errorf("msg = %q", e.Msg)
 	}
 }
@@ -133,7 +133,7 @@ func TestTrailRange(t *testing.T) {
 	if len(s.Thread) != 1 {
 		t.Fatalf("comment from inside the range didn't reach step 1: %q", e.Msg)
 	}
-	if rows := e.TrailRows()[3]; len(rows) != 1 || rows[0].Text != "you: why?" {
+	if rows := e.TrailRows()[3]; len(rows) != 1 || rows[0].Text != "you · pending: why?" {
 		t.Errorf("thread goes under the range's last line: %+v", e.TrailRows())
 	}
 
@@ -143,6 +143,7 @@ func TestTrailRange(t *testing.T) {
 	}
 	keys(e, "esc")
 	e.execute("trail-clear")
+	keys(e, "y")
 	if n := len(e.Buf.anchors); n > len(e.jumps.list) {
 		t.Errorf("%d anchors left after clearing", n)
 	}

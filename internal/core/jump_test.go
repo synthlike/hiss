@@ -50,6 +50,7 @@ func TestShowReviewOpensFirstHunk(t *testing.T) {
 		t.Errorf("moved to %s while typing", e.Buf.Name)
 	}
 	keys(e, "esc")
+	e.finishReview("")
 	if _, _, err := e.ShowReview("claude", "t", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -75,3 +75,32 @@ func TestShowTrailAndStepComments(t *testing.T) {
 		t.Errorf("backwards range: IsError=%v %s", res.IsError, text(res))
 	}
 }
+
+func TestQuestionWithoutTrail(t *testing.T) {
+	cs, reqs := setup(t, "package main\nfunc main() {}\n")
+	onEditor(reqs, func(ed *core.Editor) {
+		ed.Resize(80, 24)
+		for _, k := range []string{"v", "j", "#", "w", "h", "y", "enter"} {
+			ed.HandleKey(k)
+		}
+		if rows := ed.TrailRows()[1]; len(rows) != 1 || !strings.Contains(rows[0].Text, "pending") {
+			t.Errorf("question rows %+v", rows)
+		}
+	})
+	res := call(t, cs, "show_trail", map[string]any{"title": "replacement", "steps": []map[string]any{{"path": "main.go", "line": 1, "note": "example"}}})
+	if !res.IsError || !strings.Contains(text(res), "pending comments") {
+		t.Fatal(text(res))
+	}
+	res = call(t, cs, "await_review", map[string]any{"timeout_seconds": 1})
+	if !strings.Contains(text(res), "main.go:1-2") || !strings.Contains(text(res), "why") {
+		t.Fatal(text(res))
+	}
+	if res = call(t, cs, "reply", map[string]any{"step": 1, "text": "because"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	onEditor(reqs, func(ed *core.Editor) {
+		if rows := ed.TrailRows()[1]; len(rows) != 2 || rows[0].Text != "you: why" || rows[1].Text != "test-agent: because" {
+			t.Errorf("thread %+v", rows)
+		}
+	})
+}

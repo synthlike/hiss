@@ -37,32 +37,56 @@ type Delivery struct {
 	Report string // how a review ended; set without Step
 }
 
-const nothingToComment = "nothing to comment on here: move to a trail step"
-
-// startComment opens the command line on ":c " if there is a trail step
-// under the cursor to comment on.
 func (e *Editor) startComment() {
-	if e.stepAtCursor() == nil {
-		e.Msg = nothingToComment
+	if e.Buf.Path == "" && e.stepAtCursor() == nil {
+		e.Msg = "open a file to ask about code"
 		return
 	}
 	e.Mode, e.Cmd = Command, "c "
 }
 
-// comment adds the user's comment to the trail step on the cursor's line.
-func (e *Editor) comment(text string) {
-	s := e.stepAtCursor()
-	switch {
-	case s == nil:
-		e.Msg = nothingToComment
-	case text == "":
-		e.Msg = "empty comment"
-	default:
-		s.Thread = append(s.Thread, Comment{Author: You, Text: text})
-		e.Msg = fmt.Sprintf("commented on step %d; %s will see it", s.N, e.trail.Agent)
-		if e.trail.Session == "" {
-			e.Msg = fmt.Sprintf("commented on step %d; no agent is here to see it", s.N)
+// A question uses the same anchors and delivery as an agent's trail.
+func (e *Editor) question() *Step {
+	if e.Buf.Path == "" {
+		return nil
+	}
+	if e.trail == nil {
+		t := &Trail{Title: "Questions", Agent: DefaultAgent, current: -1}
+		if ss := e.Sessions(); len(ss) > 0 {
+			t.Session = ss[0].ID
 		}
+		e.setTrail(t)
+	}
+	t := e.trail
+	b := e.Buf
+	from, to := e.selRange()
+	first, last := b.Text.LineOf(from), b.Text.LineOf(max(from, to-1))
+	s := &Step{N: len(t.Steps) + 1, Buf: b, at: b.anchor(b.Text.LineStart(first)), Question: true, Note: "Question"}
+	if last > first {
+		s.end = b.anchor(b.Text.LineEnd(last))
+	}
+	t.current = len(t.Steps)
+	t.Steps = append(t.Steps, s)
+	return s
+}
+
+func (e *Editor) comment(text string) {
+	if text == "" {
+		e.Msg = "empty comment"
+		return
+	}
+	s := e.stepAtCursor()
+	if s == nil {
+		s = e.question()
+	}
+	if s == nil {
+		e.Msg = "open a file to ask about code"
+		return
+	}
+	s.Thread = append(s.Thread, Comment{Author: You, Text: text})
+	e.Msg = fmt.Sprintf("commented on step %d; awaiting pickup", s.N)
+	if e.trail.Session == "" {
+		e.Msg = fmt.Sprintf("commented on step %d; no agent is here to see it", s.N)
 	}
 }
 
@@ -71,7 +95,11 @@ func threadLines(thread []Comment, width int) []NoteLine {
 	var out []NoteLine
 	for _, c := range thread {
 		mine := c.Author == You
-		for _, l := range labeledLines(c.Author+":", c.Text, width) {
+		author := c.Author
+		if mine && !c.delivered {
+			author += " · pending"
+		}
+		for _, l := range labeledLines(author+":", c.Text, width) {
 			out = append(out, NoteLine{Mine: mine, Text: l})
 		}
 	}

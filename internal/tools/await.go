@@ -51,7 +51,7 @@ var awaitReview = tool{
 	register: func(s *mcp.Server, fwd Forward) {
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "await_review",
-			Description: "Wait for the user's response to the review or trail you sent: their comments or the " +
+			Description: "Collect questions the user left on code, or wait for comments on a trail or the " +
 				"review's end. Returns as soon as there is news, when nothing you shared " +
 				"is on screen any more, or at the timeout.",
 		}, func(ctx context.Context, req *mcp.CallToolRequest, in AwaitReviewIn) (*mcp.CallToolResult, NewsOut, error) {

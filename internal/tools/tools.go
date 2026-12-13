@@ -38,6 +38,8 @@ while it is; a call fails with "hiss is not open" when it isn't.
   on steps come through await_review: wait with it when the user wants to
   discuss the trail, or call it when they say they've left comments. Answer
   with reply (step).
+- The user can also leave questions directly on code. When they mention a
+  question in hiss, collect it with await_review and answer with reply (step).
 - Use get_selection to see what the user is pointing at.
 - The user runs SQL, HTTP requests (curl) and tests with Enter in hiss, with
   their own credentials, as the project's .hissrun says. To hand them a query

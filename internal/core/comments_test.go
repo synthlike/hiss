@@ -34,7 +34,7 @@ func TestTakeNews(t *testing.T) {
 }
 
 func TestThreadLinesWrap(t *testing.T) {
-	ls := threadLines([]Comment{{Author: "you", Text: "one two three four five six seven"}}, 20)
+	ls := threadLines([]Comment{{Author: "you", delivered: true, Text: "one two three four five six seven"}}, 20)
 	got := make([]string, len(ls))
 	for i, l := range ls {
 		got[i] = l.Text

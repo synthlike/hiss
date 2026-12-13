@@ -11,20 +11,23 @@ import (
 type Trail struct {
 	Agent, Session, Title string
 	Steps                 []*Step
-	current               int  // index of the step last visited, -1 before the first
-	review                bool // a review of hunks; see review.go
-	finished, told        bool // the review is over; the agent has its report
+	hunks                 int    // original review steps, before user questions
+	Omitted               string // files or hunks left out of a review
+	current               int    // index of the step last visited, -1 before the first
+	review                bool   // a review of hunks; see review.go
+	finished, told        bool   // the review is over; the agent has its report
 	summary               string
 }
 
 // Step is one stop on a trail.
 type Step struct {
-	N      int // 1-based position in the trail
-	Buf    *Buffer
-	at     *anchor // start of the step's line
-	end    *anchor // end of a range's last line; nil for one line
-	Note   string
-	Thread []Comment
+	N        int // 1-based position in the trail
+	Buf      *Buffer
+	at       *anchor // start of the step's line
+	end      *anchor // end of a range's last line; nil for one line
+	Note     string
+	Thread   []Comment
+	Question bool // a user question outside the original steps
 
 	// In a review:
 	Lines    int      // the lines of new text from the step's line
@@ -67,6 +70,9 @@ func (s *Step) ranged() bool { return s.end != nil && s.Last() > s.Line() }
 // ShowTrail replaces the current trail with one from an agent and, unless
 // the user is busy typing or picking, takes them to its first step.
 func (e *Editor) ShowTrail(agent, title string, steps []StepInput) error {
+	if why := e.trailBusy(); why != "" {
+		return fmt.Errorf("%s. Collect comments with await_review and wait for the user", why)
+	}
 	t, err := e.newTrail(agent, title, steps)
 	if err != nil {
 		return err
@@ -122,12 +128,34 @@ func (t *Trail) release() {
 	}
 }
 
-func (e *Editor) clearTrail() {
-	if e.trail != nil {
-		e.trail.release()
-		e.trail = nil
+func (e *Editor) trailBusy() string {
+	t := e.trail
+	if t == nil {
+		return ""
 	}
-	e.Msg = "cleared the trail"
+	if t.review && !t.finished {
+		return "unfinished review"
+	}
+	for _, s := range t.Steps {
+		for _, c := range s.Thread {
+			if c.Author == You && !c.delivered {
+				return "pending comments"
+			}
+		}
+	}
+	return ""
+}
+
+func (e *Editor) confirmTrail(action func(*Editor)) {
+	if why := e.trailBusy(); why != "" {
+		e.Menu = &Menu{Title: "discard trail with " + why + "?", Items: []MenuItem{{"y", "discard", action}}}
+		return
+	}
+	action(e)
+}
+
+func (e *Editor) clearTrail() {
+	e.confirmTrail(func(e *Editor) { e.setTrail(nil); e.Msg = "cleared the trail" })
 }
 
 // TrailNotes returns the rows drawn above and below lines of the visible
@@ -196,6 +224,9 @@ func (e *Editor) openTrailPicker() {
 		return
 	}
 	p := &Picker{Title: t.Agent + ": " + t.Title}
+	if t.Omitted != "" {
+		p.Title += " · " + t.Omitted
+	}
 	for i, s := range t.Steps {
 		p.Items = append(p.Items, PickItem{
 			Label: fmt.Sprintf("%d. %s:%s", s.N, e.relName(s.Buf), s.lines()), Detail: oneLine(s.Note),
@@ -229,7 +260,7 @@ func (e *Editor) goToStep(i int) {
 	e.setHead(s.Buf.Text.LineStart(line))
 	e.showLines(line, s.Last())
 	e.Msg = fmt.Sprintf("step %d/%d: %s", s.N, len(t.Steps), oneLine(s.Note))
-	if t.review && !t.finished && s.Verdict == "" {
+	if t.review && !s.Question && !t.finished && s.Verdict == "" {
 		e.Msg += " (+ accept · - reject · # comment)"
 	}
 }
@@ -362,7 +393,7 @@ func (e *Editor) trailDeliveries() []Delivery {
 			if c := &s.Thread[i]; c.Author == You && !c.delivered {
 				c.delivered = true
 				d := Delivery{Step: s, Text: c.Text}
-				if t.review {
+				if t.review && !s.Question {
 					d.Review = t.Title
 				}
 				out = append(out, d)

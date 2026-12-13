@@ -30,7 +30,7 @@ var commands = []command{
 	}},
 	{[]string{"ha", "hunk-accept"}, "", "accept the review hunk under the cursor", func(e *Editor, _ string) { e.reviewHunk(true, "") }},
 	{[]string{"hr", "hunk-reject"}, "[reason]", "reject the review hunk, telling the agent why", func(e *Editor, arg string) { e.reviewHunk(false, arg) }},
-	{[]string{"c", "comment"}, "<text>", "comment on the trail step or review hunk", (*Editor).comment},
+	{[]string{"c", "comment"}, "<text>", "ask about code or comment on a step", (*Editor).comment},
 	{[]string{"rv", "review"}, "[rev]", "walk a change's hunks: uncommitted, else the last commit, or a revision or range", (*Editor).review},
 	{[]string{"rf", "review-finish"}, "[word for the agent]", "finish the review, even with hunks left", (*Editor).finishReview},
 	{[]string{"rr", "rerun"}, "", "run the last command again", func(e *Editor, _ string) { e.rerun() }},

@@ -77,14 +77,18 @@ type ShowReviewIn struct {
 }
 
 type ShowReviewOut struct {
-	Hunks     int `json:"hunks"`
-	Unmatched int `json:"unmatched_notes,omitempty"`
+	Omitted   string `json:"omitted,omitempty"`
+	Hunks     int    `json:"hunks"`
+	Unmatched int    `json:"unmatched_notes,omitempty"`
 }
 
 func (o ShowReviewOut) Text() string {
 	s := fmt.Sprintf("Sent %s for review. The user walks them with ]s; comments and rejections reach you as they "+
 		"happen (a rejection has already restored the old text), and you get a report when the review ends. "+
 		"Wait with await_review for their comments or the review's end.", plural(o.Hunks, "hunk"))
+	if o.Omitted != "" {
+		s += " " + o.Omitted + "."
+	}
 	if o.Unmatched > 0 {
 		s += fmt.Sprintf(" %s matched no hunk.", plural(o.Unmatched, "note"))
 	}
@@ -114,7 +118,7 @@ func showReview(ed *core.Editor, agent string, in ShowReviewIn) (ShowReviewOut, 
 	if err != nil {
 		return ShowReviewOut{}, err
 	}
-	return ShowReviewOut{Hunks: hunks, Unmatched: unmatched}, nil
+	return ShowReviewOut{Omitted: ed.Trail().Omitted, Hunks: hunks, Unmatched: unmatched}, nil
 }
 
 var showReviewTool = define(&mcp.Tool{

@@ -57,8 +57,8 @@ diff --git c.go c.go
 			old: []string{"x", "same"}, new: []string{"y", "same", "z"}},
 		{path: "all of it.go", line: 1, removed: []string{"x"}, start: 1, old: []string{"x"}},
 	}
-	if !reflect.DeepEqual(got, want) || deleted != 1 {
-		t.Errorf("deleted %d, hunks\n got %+v\nwant %+v", deleted, got, want)
+	if !reflect.DeepEqual(got, want) || len(deleted) != 1 {
+		t.Errorf("deleted %v, hunks\n got %+v\nwant %+v", deleted, got, want)
 	}
 }
 
@@ -143,6 +143,7 @@ func TestReviewRangeAndRevision(t *testing.T) {
 		t.Errorf("msg %q", e.Msg)
 	}
 	e.review("HEAD~")
+	keys(e, "y")
 	if !strings.Contains(e.Msg, " second: 1 hunk") || e.line() != 0 {
 		t.Errorf("msg %q, line %d", e.Msg, e.line())
 	}
@@ -224,6 +225,7 @@ func TestReviewCommentsReachTheAgent(t *testing.T) {
 	}
 	turn(e, "s")
 	e.review("")
+	keys(e, "y")
 	e.comment("why?")
 	ds := sessionComments(e, "s")
 	if len(ds) != 1 || ds[0].Review != "uncommitted changes" || ds[0].Text != "why?" {
@@ -407,6 +409,7 @@ func TestReviewNotesLandOnTheirHunk(t *testing.T) {
 		t.Errorf("note %q", got)
 	}
 
+	e.finishReview("")
 	_, unmatched, err = e.ShowReview("claude", "t", "", nil, []StepInput{
 		{Path: path, Line: 3, End: 9, Note: "both"}, // from the first hunk's second line past the second
 		{Path: path, Line: 5, End: 7, Note: "between hunks"},
@@ -416,5 +419,50 @@ func TestReviewNotesLandOnTheirHunk(t *testing.T) {
 	}
 	if a, b := e.trail.Steps[0].Note, e.trail.Steps[1].Note; a != "+2 -1: both" || b != "+0 -1: both" {
 		t.Errorf("a range should note every hunk it overlaps: %q, %q", a, b)
+	}
+}
+
+func TestReviewProtectsWorkAndIgnoresQuestionsInTally(t *testing.T) {
+	e, _ := changed(t)
+	original := e.trail
+	if err := e.ShowTrail("agent", "other", nil); err == nil {
+		t.Fatal("replaced active review")
+	}
+	if _, _, err := e.ShowReview("agent", "other", "", nil, nil); err == nil {
+		t.Fatal("replaced active review")
+	}
+	e.clearTrail()
+	keys(e, "esc")
+	if e.trail != original {
+		t.Fatal("lost review")
+	}
+	keys(e, "j j # w h y enter +")
+	if len(original.Steps) != 3 || original.Steps[2].Verdict != "" || original.finished {
+		t.Fatal("question treated as hunk")
+	}
+	e.goToStep(0)
+	keys(e, "+ +")
+	if !original.finished || original.tally() != "2 accepted, 0 rejected, 0 not reviewed" {
+		t.Fatal(original.tally())
+	}
+}
+
+func TestReviewOmissions(t *testing.T) {
+	e, git, _ := gitRepo(t)
+	git("rm", "-q", "gone.txt")
+	for _, name := range []string{"a.txt", "new.txt"} {
+		if err := os.WriteFile(filepath.Join(e.Root, name), []byte("updated\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := e.ShowReview("agent", "changes", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.trail.Omitted; got != "1 untracked file, 1 deleted file not shown" {
+		t.Fatal(got)
+	}
+	e.finishReview("")
+	if _, _, err := e.ShowReview("agent", "a", "", []string{filepath.Join(e.Root, "a.txt")}, nil); err != nil || e.trail.Omitted != "" {
+		t.Fatal(err, e.trail.Omitted)
 	}
 }
