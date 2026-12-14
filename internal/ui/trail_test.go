@@ -431,3 +431,20 @@ func TestMapResize(t *testing.T) {
 		t.Fatalf("no divider: %q", g.row(1))
 	}
 }
+
+func TestFitHints(t *testing.T) {
+	for _, c := range []struct {
+		hints, title string
+		w            int
+		want         string
+	}{
+		{"j/k move · h/l fold · enter open", "", 40, "j/k move · h/l fold · enter open"},
+		{"j/k move · h/l fold · enter open", "", 20, "j/k move · h/l fold"},
+		{"j/k move · h/l fold · enter open", "Tempo", 28, "j/k move · h/l fold  Tempo"},
+		{"j/k move · h/l fold", "Tempo", 5, "j/k move  Tempo"},
+	} {
+		if got := fitHints(c.hints, c.title, c.w); got != c.want {
+			t.Errorf("fitHints(%q, %q, %d) = %q, want %q", c.hints, c.title, c.w, got, c.want)
+		}
+	}
+}

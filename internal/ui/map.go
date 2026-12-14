@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v3"
@@ -19,7 +20,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 	step := p.MapStep()
 	progress := p.ReviewProgress()
 	hint := "j/k move · h/l fold · s subtitles · enter open"
-	header := hint + "   " + p.Title
+	header, title := hint, p.Title
 	footer := p.Map[p.Selected].Location
 	if p.StackDiff(w, h) {
 		cut := max(4, h*2/5)
@@ -36,16 +37,16 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			drawPreview(s, split, w, h, p)
 		}
 		w = split
-		header = "j/k move · h/l fold · s subtitles · </> width"
+		header, title = "j/k move · h/l fold · s subtitles · </> width", ""
 		footer = p.Title
 		if p.PreviewFocus {
 			header = "tab map · enter open"
 		}
 	} else if w >= 96 {
-		header = hint + " · p preview   " + p.Title
+		header = hint + " · p preview"
 	}
 	if progress != "" {
-		header = progress + " · " + p.Title
+		header, title = progress, p.Title
 		footer = "j/k move · h/l fold · enter open"
 		if step != nil && step.IsHunk() {
 			footer = "+ accept · - reject · # comment"
@@ -60,7 +61,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			footer = "j/k move · l expand"
 		}
 	}
-	drawText(s, 1, 0, w, header, 0, style(styleDim))
+	drawText(s, 1, 0, w, fitHints(header, title, w-2), 0, style(styleDim))
 	// A point's label and subtitle wrap at the pane's edge; the label's first
 	// row is y and its subtitle's last row is last.
 	type point struct {
@@ -184,7 +185,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			footer = "l expand"
 		}
 	}
-	drawText(s, 1, h-1, w, footer, 0, style(styleText))
+	drawText(s, 1, h-1, w, fitHints(footer, "", w-2), 0, style(styleText))
 	if p.Prompt != "" || msg != "" {
 		if p.Prompt != "" {
 			label := "comment"
@@ -235,9 +236,9 @@ func drawDiff(s Screen, x, y, w, h int, p *core.Picker) {
 		st = styleAgentNote
 	}
 	if len(lines) > rows {
-		hint = fmt.Sprintf("%d/%d · %s", top+rows, len(lines), hint)
+		hint = fmt.Sprintf("%d/%d  %s", top+rows, len(lines), hint)
 	}
-	drawText(s, x+1, h-1, w, hint, 0, style(st))
+	drawText(s, x+1, h-1, w, fitHints(hint, "", w-x-2), 0, style(st))
 }
 
 // drawPreview reads the anchored buffer directly. Browsing never switches the
@@ -291,7 +292,7 @@ func drawPreview(s Screen, split, w, h int, p *core.Picker) {
 		drawText(s, split+2, y, w, fmt.Sprintf("%*d", gutter, line+1), 0, style(st))
 		drawText(s, split+3+gutter, y, w, string(t.Line(line)), t.LineStart(line), codeStyle)
 	}
-	drawText(s, split+2, h-1, w, hint, 0, style(divider))
+	drawText(s, split+2, h-1, w, fitHints(hint, "", w-split-3), 0, style(divider))
 }
 
 // mapLabel is a node's label with its verdict and fold marks.
@@ -330,4 +331,24 @@ func notesHint(s *core.Step) string {
 		return ""
 	}
 	return " · n notes"
+}
+
+// fitHints drops key hints from the end, a whole hint at a time, until the
+// hints and the title after them fit in w columns. Groups such as the hints
+// and the title are two spaces apart; a group's items are joined by " · ".
+func fitHints(hints, title string, w int) string {
+	join := func() string {
+		if title == "" {
+			return hints
+		}
+		return hints + "  " + title
+	}
+	for utf8.RuneCountInString(join()) > w {
+		i := strings.LastIndex(hints, " · ")
+		if i < 0 {
+			break
+		}
+		hints = hints[:i]
+	}
+	return join()
 }
