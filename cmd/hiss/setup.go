@@ -33,7 +33,7 @@ func runSetup(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "Register the MCP bridge once:\n  %s\n"+
+	_, err = fmt.Fprintf(w, "register the MCP bridge once:\n  %s\n"+
 		"and allow its tools in a project with hiss setup --write, or by adding %q to\n"+
 		"permissions.allow in .claude/settings.json.\n", cmd, permission)
 	return err

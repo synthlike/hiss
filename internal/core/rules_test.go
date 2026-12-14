@@ -56,7 +56,7 @@ func TestParseRulesErrors(t *testing.T) {
 		"[a]\nmatch = *.sql\ncmd = x\nfind = (\n": ".hissrun:4: find: error parsing regexp: missing closing ): `(`",
 		"[a]\ninput = all\n":                      ".hissrun:2: input is paragraph or file, not \"all\"",
 		"[a]\nmatch = [\n":                        ".hissrun:2: match \"[\": syntax error in pattern",
-		"[a]\nrun = x\n":                          ".hissrun:2: unknown key \"run\" (match, cmd, find, input, env)",
+		"[a]\nrun = x\n":                          ".hissrun:2: unknown key \"run\" in [a] (match, cmd, find, input, env)",
 	}
 	for src, want := range cases {
 		if _, err := parseRules(src); err == nil || err.Error() != want {

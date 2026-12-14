@@ -31,13 +31,13 @@ func version() string {
 }
 
 const usage = `usage:
-  hiss [file]           edit a file, or start with an empty buffer
-  hiss --no-splash [file]
-                        start without the welcome screen
-  hiss setup [--write]  print how to connect Claude Code to hiss, or allow hiss's
-                        tools in .claude/settings.json in this project
-  hiss mcp              serve MCP on stdio for the hiss running in this project
-  hiss version          print the version`
+  hiss [--no-splash] [file]  edit a file, or start with an empty buffer;
+                             --no-splash skips the welcome screen
+  hiss setup [--write]       print how to connect Claude Code to hiss, or with
+                             --write allow hiss's tools in this project
+  hiss mcp                   serve MCP on stdio for the hiss in this project
+  hiss version               print the version
+  hiss help                  print this help`
 
 func main() {
 	var err error
@@ -56,6 +56,8 @@ func main() {
 		}
 	case len(args) == 1 && (args[0] == "version" || args[0] == "--version"):
 		fmt.Println("hiss", version())
+	case len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help"):
+		fmt.Println(usage)
 	default:
 		path, splash, ok := editorArgs(args)
 		if !ok {

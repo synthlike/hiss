@@ -198,7 +198,7 @@ func parseRules(src string) (*runConfig, error) {
 			case "env":
 				r.env, pins = val, append(pins, pin{val, n})
 			default:
-				return nil, bad("unknown key %q (match, cmd, find, input, env)", key)
+				return nil, bad("unknown key %q in [%s] (match, cmd, find, input, env)", key, r.name)
 			}
 		}
 		if err != nil {
