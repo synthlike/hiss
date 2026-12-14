@@ -86,9 +86,9 @@ func (b *Buffer) changedOnDisk() string {
 	case err != nil:
 		return ""
 	case !b.disk.exists:
-		return "the file exists on disk (:w! overwrites it)"
+		return "the file exists on disk (:w! overwrite)"
 	case sha256.Sum256(data) != b.disk.sum:
-		return "changed on disk since hiss read it (:w! overwrites, :e! reloads)"
+		return "changed on disk since hiss read it (:w! overwrite · :e! reload)"
 	}
 	return ""
 }
@@ -200,7 +200,7 @@ func (b *Buffer) Overwrite() error { return b.save(true) }
 
 func (b *Buffer) save(force bool) error {
 	if b.Path == "" {
-		return errors.New("no file name; use :w <path>")
+		return errors.New("no file name (:w <path>)")
 	}
 	if !force {
 		if why := b.changedOnDisk(); why != "" {

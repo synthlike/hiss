@@ -17,25 +17,25 @@ type command struct {
 
 var commands = []command{
 	{[]string{"w", "write"}, "[path]", "write the buffer, or save it as path", func(e *Editor, arg string) { e.write(arg, false) }},
-	{[]string{"w!", "write!"}, "[path]", "write the buffer even if the file changed on disk", func(e *Editor, arg string) { e.write(arg, true) }},
+	{[]string{"w!", "write!"}, "[path]", "write the buffer even if the file changed on disk or already exists", func(e *Editor, arg string) { e.write(arg, true) }},
 	{[]string{"e", "edit"}, "<path>", "open a file", (*Editor).openFile},
 	{[]string{"e!", "edit!"}, "", "reload the file from disk, discarding unsaved changes", func(e *Editor, _ string) { e.reloadFile() }},
 	{[]string{"bc", "buffer-close"}, "", "close the buffer, unless it has unsaved changes or trail steps", func(e *Editor, _ string) { e.closeBuffer() }},
-	{[]string{"q", "quit"}, "", "quit", func(e *Editor, _ string) { e.quit() }},
+	{[]string{"q", "quit"}, "", "quit, unless a buffer has unsaved changes", func(e *Editor, _ string) { e.quit() }},
 	{[]string{"q!", "quit!"}, "", "quit, discarding unsaved changes", func(e *Editor, _ string) { e.Quit = true }},
 	{[]string{"wq", "write-quit"}, "", "write and quit", func(e *Editor, _ string) {
 		if e.save(false) {
 			e.quit()
 		}
 	}},
-	{[]string{"ha", "hunk-accept"}, "", "accept the review hunk under the cursor", func(e *Editor, _ string) { e.reviewHunk(true, "") }},
-	{[]string{"hr", "hunk-reject"}, "[reason]", "reject the review hunk, telling the agent why", func(e *Editor, arg string) { e.reviewHunk(false, arg) }},
-	{[]string{"c", "comment"}, "<text>", "ask about code or comment on a step", (*Editor).comment},
 	{[]string{"rv", "review"}, "[rev]", "walk a change's hunks: uncommitted, else the last commit, or a revision or range", (*Editor).review},
-	{[]string{"rf", "review-finish"}, "[word for the agent]", "finish the review, even with hunks left", (*Editor).finishReview},
-	{[]string{"rr", "rerun"}, "", "run the last command again", func(e *Editor, _ string) { e.rerun() }},
-	{[]string{"env"}, "[name]", "switch the environment runs use, or list them", (*Editor).switchEnv},
-	{[]string{"tc", "trail-clear"}, "", "stop showing the trail", func(e *Editor, _ string) { e.clearTrail() }},
+	{[]string{"ha", "hunk-accept"}, "", "accept the hunk under the cursor", func(e *Editor, _ string) { e.reviewHunk(true, "") }},
+	{[]string{"hr", "hunk-reject"}, "[reason]", "reject the hunk under the cursor, telling the agent why", func(e *Editor, arg string) { e.reviewHunk(false, arg) }},
+	{[]string{"rf", "review-finish"}, "[note]", "finish the review, even with hunks left", (*Editor).finishReview},
+	{[]string{"c", "comment"}, "<text>", "ask about code or comment on a step", (*Editor).comment},
+	{[]string{"tc", "trail-clear"}, "", "clear the trail", func(e *Editor, _ string) { e.clearTrail() }},
+	{[]string{"rr", "rerun"}, "", "repeat the last run", func(e *Editor, _ string) { e.rerun() }},
+	{[]string{"env", "environment"}, "[name]", "switch the environment runs use, or pick one", (*Editor).switchEnv},
 }
 
 func findCommand(name string) *command {
@@ -139,7 +139,7 @@ func (e *Editor) completeCommand() {
 func (e *Editor) quit() {
 	for _, b := range e.Bufs {
 		if b.Dirty() {
-			e.Msg = fmt.Sprintf("unsaved changes in %s (:q! to discard)", b.Name)
+			e.Msg = fmt.Sprintf("unsaved changes in %s (:q! discard)", b.Name)
 			return
 		}
 	}

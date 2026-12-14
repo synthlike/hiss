@@ -39,7 +39,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 		header = "j/k move · h/l fold · s subtitles · </> width"
 		footer = p.Title
 		if p.PreviewFocus {
-			header = "tab focus map · enter open"
+			header = "tab map · enter open"
 		}
 	} else if w >= 96 {
 		header = hint + " · p preview   " + p.Title
@@ -48,7 +48,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 		header = progress + " · " + p.Title
 		footer = "j/k move · h/l fold · enter open"
 		if step != nil && step.IsHunk() {
-			footer = "+ keep · - reject · # comment"
+			footer = "+ accept · - reject · # comment"
 			if step.Verdict != "" {
 				footer = string(step.Verdict) + " · # comment · enter open"
 			}
@@ -57,7 +57,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			}
 		}
 		if step == nil {
-			footer = "l expand · j/k move"
+			footer = "j/k move · l expand"
 		}
 	}
 	drawText(s, 1, 0, w, header, 0, style(styleDim))
@@ -187,9 +187,9 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 	drawText(s, 1, h-1, w, footer, 0, style(styleText))
 	if p.Prompt != "" || msg != "" {
 		if p.Prompt != "" {
-			label := "Comment"
+			label := "comment"
 			if p.Prompt == "-" {
-				label = "Reject and restore · reason (optional)"
+				label = "reject and restore · reason (optional)"
 			}
 			msg = label + " > " + p.Input + "▏"
 			if r := []rune(msg); len(r) > width-1 {
@@ -207,7 +207,7 @@ func drawDiff(s Screen, x, y, w, h int, p *core.Picker) {
 	if step.Verdict != "" {
 		title += " · " + string(step.Verdict)
 		if step.Verdict == core.Rejected && !step.Reverted {
-			title += " (not restored)"
+			title += " (changed since, not restored)"
 		}
 	}
 	drawText(s, x+1, y, w, title, 0, style(styleText.Bold(true)))
@@ -228,7 +228,7 @@ func drawDiff(s Screen, x, y, w, h int, p *core.Picker) {
 		}
 		drawText(s, x+1, y+1+i, w, line.Mark+" "+line.Text, 0, style(st))
 	}
-	hint := "tab scroll · p hide · n notes · enter open"
+	hint := "tab diff · p hide" + notesHint(step) + " · enter open"
 	st := styleDim
 	if p.PreviewFocus {
 		hint = "j/k scroll · tab map · enter open"
@@ -252,13 +252,10 @@ func drawPreview(s Screen, split, w, h int, p *core.Picker) {
 	syn := highlight(step.Buf.Lang(), t, codeTop, rows)
 	gutter := len(fmt.Sprint(min(codeTop+rows, t.LineCount())))
 	divider := styleDim
-	hint := "tab focus code · p hide · enter open"
+	hint := "tab code · p hide" + notesHint(step) + " · enter open"
 	if p.PreviewFocus {
 		divider = styleAgentNote
-		hint = "j/k scroll · tab focus map · enter open"
-	}
-	if step.Note != "" {
-		hint += " · n notes"
+		hint = "j/k scroll · tab map · enter open"
 	}
 	for y := 0; y < h; y++ {
 		s.Put(split, y, "│", divider)
@@ -325,4 +322,12 @@ func centered(left, axis, w int, text string) int {
 		return left
 	}
 	return x
+}
+
+// notesHint offers n when the step has a note or a thread to hide.
+func notesHint(s *core.Step) string {
+	if s.Note == "" && len(s.Thread) == 0 {
+		return ""
+	}
+	return " · n notes"
 }

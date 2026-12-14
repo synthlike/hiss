@@ -272,7 +272,7 @@ func (e *Editor) trailKey(k string) {
 	switch k {
 	case "+", "-", "#":
 		if s == nil {
-			e.Msg = "choose a step first"
+			e.Msg = "pick a step first"
 			return
 		}
 		if k == "#" {
@@ -280,7 +280,7 @@ func (e *Editor) trailKey(k string) {
 			return
 		}
 		if !s.IsHunk() || p.trail.finished || s.Verdict != "" {
-			e.Msg = "no pending change on this step"
+			e.Msg = "no pending hunk on this step"
 			return
 		}
 		if k == "-" {

@@ -33,7 +33,7 @@ func (e *Editor) runEnv(c *runConfig, pin string) (*env, error) {
 	if en := c.env(name); en != nil {
 		return en, nil
 	}
-	return nil, fmt.Errorf("no [env] is named %s any more (:env to pick one)", name)
+	return nil, fmt.Errorf("no [env] is named %s any more (:env pick)", name)
 }
 
 // sourcePath returns en's script as an absolute path.

@@ -137,7 +137,7 @@ func TestRunGoTest(t *testing.T) {
 	e, ch := runEditor(t)
 	gotoText(t, e, `t.Log("fine")`)
 	keys(e, "enter")
-	if e.Buf.Name != "x_test.go" || e.Running() != "running TestPass (C-c)" || !e.runs.panel {
+	if e.Buf.Name != "x_test.go" || e.Running() != "running TestPass (C-c cancel)" || !e.runs.panel {
 		t.Fatalf("after enter: on %s, running %q, panel %v, msg %q", e.Buf.Name, e.Running(), e.runs.panel, e.Msg)
 	}
 	pump(t, e, ch, finished(e))
@@ -183,7 +183,7 @@ func TestRunCancel(t *testing.T) {
 	keys(e, "enter")
 	pump(t, e, ch, func() bool { return strings.Contains(e.runs.out.Text.String(), "=== RUN   TestSlow") })
 	keys(e, ": r r enter")
-	if e.Msg != "TestSlow is still running (C-c to cancel)" {
+	if e.Msg != "TestSlow is still running (C-c cancel)" {
 		t.Errorf(":rr while running: msg %q", e.Msg)
 	}
 	start := time.Now()

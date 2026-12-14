@@ -115,7 +115,7 @@ func TestRunInEnv(t *testing.T) {
 		t.Errorf("no source: %q", got)
 	}
 	keys(e, "enter")
-	if got := e.Running(); got != "running greet on shell (C-c)" {
+	if got := e.Running(); got != "running greet on shell (C-c cancel)" {
 		t.Errorf("running: %q", got)
 	}
 	pump(t, e, ch, finished(e))
@@ -168,7 +168,7 @@ func TestRunEnvProblems(t *testing.T) {
 	e.execute("env shell")
 	os.WriteFile(filepath.Join(e.Root, rulesFile), []byte("[env]\nname = dev\n[greet]\nmatch = *.txt\ncmd = true\n"), 0o600)
 	keys(e, "enter")
-	if e.Msg != "no [env] is named shell any more (:env to pick one)" || e.runs.going != nil {
+	if e.Msg != "no [env] is named shell any more (:env pick)" || e.runs.going != nil {
 		t.Errorf("env gone: msg %q", e.Msg)
 	}
 }

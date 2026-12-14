@@ -23,11 +23,11 @@ func TestJumpEntry(t *testing.T) {
 		msg   string
 	}{
 		{1, "] e", 5, ""},
-		{5, "] e", 5, "no next entry"}, // the closing ] is shallower: the end of the array
+		{5, "] e", 5, "no next sibling"}, // the closing ] is shallower: the end of the array
 		{5, "[ e", 1, ""},
 		{2, "] e", 3, ""},
-		{3, "] e", 3, "no next entry"}, // stays inside the object
-		{0, "] e", 0, "no next entry"},
+		{3, "] e", 3, "no next sibling"}, // stays inside the object
+		{0, "] e", 0, "no next sibling"},
 	}
 	for _, c := range cases {
 		e := newEditor(t, doc)

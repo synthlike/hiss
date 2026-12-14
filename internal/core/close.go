@@ -33,9 +33,9 @@ func (e *Editor) closeBuffer() {
 func (e *Editor) holds(b *Buffer) string {
 	switch {
 	case b.Dirty():
-		return "unsaved changes (:w, or :e! to drop them)"
+		return "unsaved changes (:w save · :e! discard)"
 	case e.inTrail(b):
-		return "trail steps (:tc clears the trail)"
+		return "trail steps (:tc clear)"
 	}
 	return ""
 }

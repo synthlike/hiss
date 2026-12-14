@@ -323,7 +323,7 @@ const nothingRun = "nothing run yet"
 
 // stillRunning says that the run going blocks another.
 func (e *Editor) stillRunning() string {
-	return e.label(e.runs.going) + " is still running (C-c to cancel)"
+	return e.label(e.runs.going) + " is still running (C-c cancel)"
 }
 
 // RunTitle names the run that's going, or "".
@@ -337,7 +337,7 @@ func (e *Editor) RunTitle() string {
 // Running describes the run that's going for the status line, or "".
 func (e *Editor) Running() string {
 	if g := e.runs.going; g != nil {
-		return "running " + e.label(g) + " (C-c)"
+		return "running " + e.label(g) + " (C-c cancel)"
 	}
 	return ""
 }
@@ -377,7 +377,7 @@ func (e *Editor) PanelRows() int {
 func (e *Editor) OutInfo() string {
 	switch {
 	case e.runs.going != nil:
-		return "running " + e.label(e.runs.going) + " (C-c)"
+		return "running " + e.label(e.runs.going) + " (C-c cancel)"
 	case e.runs.last != nil:
 		s := e.label(e.runs.last)
 		if e.runs.status != "" {

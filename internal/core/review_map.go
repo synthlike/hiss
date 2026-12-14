@@ -95,7 +95,7 @@ func (m *Picker) DiffLines(width int) []ReviewLine {
 			out = append(out, ReviewLine{mark, text[start:end]})
 		}
 	}
-	if !m.trail.view.hideNotes {
+	if !m.trail.view.hideNotes && strings.TrimSpace(s.Note) != "" {
 		for _, line := range strings.Split(s.Note, "\n") {
 			add("▸", line)
 		}
@@ -105,8 +105,10 @@ func (m *Picker) DiffLines(width int) []ReviewLine {
 			add(line[:1], line[1:])
 		}
 	}
-	for _, line := range threadLines(s.Thread, width) {
-		add("┆", line.Text)
+	if !m.trail.view.hideNotes {
+		for _, line := range threadLines(s.Thread, width) {
+			add("┆", line.Text)
+		}
 	}
 	return out
 }

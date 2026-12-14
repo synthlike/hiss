@@ -221,7 +221,7 @@ func jumpMenu(dir int) Menu {
 		{"s", "step", (*Editor).stepTrail},
 		{"d", "diagnostic", (*Editor).jumpDiag},
 		{"f", "function", (*Editor).jumpFunc},
-		{"e", "entry", (*Editor).jumpEntry},
+		{"e", "sibling", (*Editor).jumpEntry},
 	} {
 		m.Items = append(m.Items, MenuItem{j.key, j.desc, func(e *Editor) { j.jump(e, dir) }})
 	}
@@ -235,7 +235,7 @@ var matchMenu = Menu{Title: "match", Items: []MenuItem{
 var spaceMenu = Menu{Title: "space", Items: []MenuItem{
 	{"f", "files", (*Editor).openFilePicker},
 	{"b", "buffers", (*Editor).openBufferPicker},
-	{"t", "steps", (*Editor).openTrailPicker},
+	{"t", "trail steps", (*Editor).openTrailPicker},
 	{"m", "trail map", (*Editor).openTrailMap},
 	{"s", "symbols", (*Editor).openSymbolPicker},
 	{"r", "saved runs", (*Editor).openRunPicker},
@@ -358,7 +358,7 @@ func (e *Editor) reloadFile() {
 	e.checkpointBuf(b)
 	if ed, ok := b.reload(); ok {
 		e.moveCursor(b, ed)
-		e.Msg = "reloaded " + b.Name + " (u brings your version back)"
+		e.Msg = "reloaded " + b.Name + " (u undo)"
 		return
 	}
 	b.undo = b.undo[:len(b.undo)-1]

@@ -121,7 +121,7 @@ func (e *Editor) jumpEntry(dir int) {
 			return
 		}
 	}
-	e.Msg = "no " + direction(dir) + " entry"
+	e.Msg = "no " + direction(dir) + " sibling"
 }
 
 // funcLine matches a line that starts a function: after the indent and

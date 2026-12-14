@@ -407,7 +407,7 @@ func (e *Editor) startReview(rev string) {
 	}
 	e.setTrail(t)
 	e.goToStep(0)
-	e.Msg = fmt.Sprintf("%s: %s (]s to walk it, + - # on a hunk)", t.Title, t.reviewSummary())
+	e.Msg = fmt.Sprintf("%s: %s (]s walk · + accept · - reject · # comment)", t.Title, t.reviewSummary())
 }
 
 // ShowReview sends the user a review from an agent and, unless they're busy
@@ -422,7 +422,7 @@ func (e *Editor) ShowReview(agent, title, rev string, paths []string, notes []St
 		return 0, 0, err
 	}
 	e.setTrail(t)
-	e.notify(agent, fmt.Sprintf("sent a review: %s, %s (]s to walk it)", t.Title, t.reviewSummary()))
+	e.notify(agent, fmt.Sprintf("sent a review: %s, %s (]s walk)", t.Title, t.reviewSummary()))
 	if e.idle() {
 		e.goToStep(0)
 		e.scroll()
@@ -451,7 +451,7 @@ func (e *Editor) ReviewLines() map[int]bool {
 func (e *Editor) reviewHunk(accept bool, reason string) {
 	s := e.reviewStep()
 	if s == nil {
-		e.Msg = "no review hunk on this line"
+		e.Msg = "no hunk on this line"
 		return
 	}
 	e.decideStep(s, accept, reason)
@@ -461,7 +461,7 @@ func (e *Editor) reviewHunk(accept bool, reason string) {
 // cursor: enter rejects it, with whatever was typed as the reason.
 func (e *Editor) startReject() {
 	if e.reviewStep() == nil {
-		e.Msg = "no review hunk on this line"
+		e.Msg = "no hunk on this line"
 		return
 	}
 	e.Mode, e.Cmd = Command, "hr "
@@ -510,7 +510,7 @@ func (e *Editor) recordVerdict(s *Step, accept bool, reason string) bool {
 	t := e.trail
 	switch {
 	case !s.IsHunk():
-		e.Msg = "no change on this step"
+		e.Msg = "no hunk on this step"
 		return false
 	case t.finished:
 		e.Msg = "this review is finished"
@@ -527,12 +527,12 @@ func (e *Editor) recordVerdict(s *Step, accept bool, reason string) bool {
 		s.Verdict, s.Reason = Rejected, reason
 		s.Reverted = e.revertHunk(s)
 		tell := "I rejected this hunk and the old text is back"
-		e.Msg = fmt.Sprintf("rejected hunk %d and put the old text back", s.N)
+		e.Msg = fmt.Sprintf("rejected hunk %d and restored the old text", s.N)
 		if s.Reverted {
 			s.Removed = nil
 		} else {
 			tell = "I rejected this hunk, but it has changed since, so it's still in place"
-			e.Msg = fmt.Sprintf("rejected hunk %d, but it has changed since, so it stays", s.N)
+			e.Msg = fmt.Sprintf("rejected hunk %d; it changed since, so it wasn't restored", s.N)
 		}
 		if reason != "" {
 			tell += ": " + reason

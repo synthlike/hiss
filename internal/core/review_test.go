@@ -109,7 +109,7 @@ func TestReviewCommit(t *testing.T) {
 	if !strings.HasSuffix(e.Buf.Path, "a.txt") || e.line() != 1 {
 		t.Fatalf("on %s line %d, msg %q", e.Buf.Path, e.line(), e.Msg)
 	}
-	if !strings.HasSuffix(e.Msg, " second: 2 hunks (]s to walk it, + - # on a hunk)") {
+	if !strings.HasSuffix(e.Msg, " second: 2 hunks (]s walk · + accept · - reject · # comment)") {
 		t.Errorf("msg %q", e.Msg)
 	}
 	rows := e.TrailAbove()[1]

@@ -25,7 +25,7 @@ func TestToast(t *testing.T) {
 	if got := g.row(0); !strings.HasSuffix(got, "claude") {
 		t.Errorf("toast title row = %q", got)
 	}
-	if got := g.row(1); !strings.HasSuffix(got, "shared a trail: tour, 1 step (]s to walk it)") {
+	if got := g.row(1); !strings.HasSuffix(got, "shared a trail: tour, 1 step (]s walk)") {
 		t.Errorf("toast text row = %q", got)
 	}
 	if g.styles[1][59] != styleMenu {

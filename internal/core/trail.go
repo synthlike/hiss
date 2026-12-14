@@ -94,7 +94,7 @@ func (e *Editor) ShowTrail(agent, title string, steps []StepInput) error {
 		t.Session = s.ID
 	}
 	e.setTrail(t)
-	e.notify(agent, fmt.Sprintf("shared a trail: %s, %s (]s to walk it)", title, plural(len(steps), "step")))
+	e.notify(agent, fmt.Sprintf("shared a trail: %s, %s (]s walk)", title, plural(len(steps), "step")))
 	if e.idle() && len(t.Steps) > 0 {
 		e.goToStep(0)
 		e.scroll()

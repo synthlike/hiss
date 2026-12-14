@@ -346,7 +346,7 @@ func TestMixedMapPreview(t *testing.T) {
 	check(draw("space", "m"), "package price", "0/1 reviewed")
 	check(draw("j"), "- var price = 3", "+ var price = 4", "Check the price.")
 	check(draw("#", "w", "h", "y", "enter", "tab"), "pending", "why", "j/k scroll")
-	check(draw("tab", "-"), "Reject and restore")
+	check(draw("tab", "-"), "reject and restore")
 	check(draw("esc", "h"), "▸ Price")
 	e.Resize(72, 16)
 	g = newGrid(72, 16)
