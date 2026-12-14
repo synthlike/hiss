@@ -70,6 +70,7 @@ your editor cursor in place. Press Esc to return to where you started.
 | `h` / `l` | Fold or unfold a branch |
 | `Tab` | Move focus between the map and preview so `j` / `k` scroll the focused pane |
 | `p` | Hide or show the preview |
+| `<` / `>` | Narrow or widen the map beside the preview |
 | `s` / `n` | Toggle map subtitles or inline notes in the preview |
 | `Enter` | Jump to the selected step. Use `space m` to return with folds intact |
 

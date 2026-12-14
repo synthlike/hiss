@@ -36,6 +36,7 @@ type trailView struct {
 	stops                                 []*branch // in reading order
 	hidePreview, hideSubtitles, hideNotes bool
 	selected, top                         int
+	widen                                 int // columns added to the map beside a preview
 }
 
 func (v *trailView) build(steps []StepInput) error {
@@ -138,8 +139,10 @@ func (p *Picker) MapStep() *Step {
 	return p.trail.Steps[i]
 }
 
-// MapWidth is the map column width when previewing code.
-func MapWidth(w int) int { return min(w*2/5, 64) }
+// MapWidth is the map column width when previewing code; < and > change it.
+func (p *Picker) MapWidth(w int) int {
+	return max(16, min(min(w*2/5, 64)+p.trail.view.widen, w-32))
+}
 
 // Preview inserts the note immediately before the first marked line.
 // Its rows scroll with the code. Long notes leave room for the start of
@@ -147,7 +150,7 @@ func MapWidth(w int) int { return min(w*2/5, 64) }
 func (p *Picker) Preview(w, rows int) (top int, note []string) {
 	s := p.MapStep()
 	if !p.trail.view.hideNotes {
-		width := max(1, w-MapWidth(w)-3)
+		width := max(1, w-p.MapWidth(w)-3)
 		if text := strings.TrimSpace(s.Note); text != "" {
 			for _, line := range strings.Split(text, "\n") {
 				starts := wrapAt(line, width)
@@ -296,6 +299,21 @@ func (e *Editor) trailKey(k string) {
 		}
 		v.hidePreview = !v.hidePreview
 		p.PreviewFocus = false
+	case "<", ">":
+		if !p.Split(e.Width, e.screen) || s == nil {
+			return
+		}
+		now := p.MapWidth(e.Width)
+		delta := 4
+		if k == "<" {
+			delta = -4
+		}
+		v.widen += delta
+		// Past a limit the width stops changing; don't bank the extra presses.
+		if p.MapWidth(e.Width) == now {
+			v.widen -= delta
+		}
+		p.previewOffset = 0
 	case "n":
 		if p.Split(e.Width, e.screen) || p.StackDiff(e.Width, e.screen) {
 			v.hideNotes = !v.hideNotes

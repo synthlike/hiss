@@ -386,3 +386,48 @@ func TestMapWrapsLabels(t *testing.T) {
 		}
 	}
 }
+
+func TestMapResize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "size.go")
+	if err := os.WriteFile(path, []byte("a\nb\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := core.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.New(b)
+	e.Resize(120, 12)
+	if err := e.ShowTrail("agent", "size", []core.StepInput{{Path: path, Title: "Start"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.HandleKey("space")
+	e.HandleKey("m")
+	p := e.Picker
+	base := p.MapWidth(120)
+	e.HandleKey(">")
+	if got := p.MapWidth(120); got != base+4 {
+		t.Fatalf("widen: %d, want %d", got, base+4)
+	}
+	for range 50 {
+		e.HandleKey(">")
+	}
+	if got := p.MapWidth(120); got != 120-32 {
+		t.Fatalf("max width: %d", got)
+	}
+	e.HandleKey("<")
+	if got := p.MapWidth(120); got != 120-32-4 {
+		t.Fatalf("extra presses were banked: %d", got)
+	}
+	for range 50 {
+		e.HandleKey("<")
+	}
+	if got := p.MapWidth(120); got != 16 {
+		t.Fatalf("min width: %d", got)
+	}
+	g := newGrid(120, 12)
+	Draw(g, e)
+	if !strings.Contains(g.row(1), "│") {
+		t.Fatalf("no divider: %q", g.row(1))
+	}
+}

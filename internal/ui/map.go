@@ -26,7 +26,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 		drawDiff(s, 0, cut, w, h, p)
 		h = cut
 	} else if p.Split(w, h) && step != nil {
-		split := core.MapWidth(w)
+		split := p.MapWidth(w)
 		if step.IsHunk() {
 			for y := 0; y < h; y++ {
 				s.Put(split, y, "│", styleDim)
@@ -36,7 +36,7 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			drawPreview(s, split, w, h, p)
 		}
 		w = split
-		header = "j/k move · h/l fold · s subtitles"
+		header = "j/k move · h/l fold · s subtitles · </> width"
 		footer = p.Title
 		if p.PreviewFocus {
 			header = "tab focus map · enter open"
