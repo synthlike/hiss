@@ -67,7 +67,7 @@ func TestShowReview(t *testing.T) {
 	}()
 	res = call(t, cs, "await_review", map[string]any{})
 	got := text(res)
-	for _, want := range []string{"the old text is back: no", "The user finished the review of the run call: 0 accepted, 1 rejected, 0 not reviewed."} {
+	for _, want := range []string{"the old text is restored: no", "The user finished the review of the run call: 0 accepted, 1 rejected, 0 not reviewed."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("lacks %q in %q", want, got)
 		}

@@ -280,7 +280,7 @@ func TestReviewAcceptRejectFinish(t *testing.T) {
 		t.Error("deciding the last hunk doesn't finish the review")
 	}
 	ds := sessionComments(e, "s")
-	if len(ds) != 2 || !strings.HasSuffix(ds[0].Text, "the old text is back: nope") {
+	if len(ds) != 2 || !strings.HasSuffix(ds[0].Text, "the old text is restored: nope") {
 		t.Fatalf("delivered %+v", ds)
 	}
 	r := ds[1].Report
@@ -339,7 +339,7 @@ func TestReviewRejectLeavesChangedText(t *testing.T) {
 	if s.Reverted || !strings.Contains(e.Msg, "changed since") || !strings.Contains(fileText(t, path), "xTWO") {
 		t.Errorf("reverted %v, msg %q", s.Reverted, e.Msg)
 	}
-	if !strings.Contains(s.Thread[0].Text, "still in place") {
+	if !strings.Contains(s.Thread[0].Text, "wasn't restored") {
 		t.Errorf("told %q", s.Thread[0].Text)
 	}
 }

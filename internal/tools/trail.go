@@ -141,7 +141,7 @@ var showReviewTool = define(&mcp.Tool{
 	Description: "Send the user changes that have landed to review, hunk by hunk: uncommitted changes, a commit or " +
 		"a range, narrowed to paths, with notes on what to look at. Use group and title on notes to organize hunks in the map (space m). Add context=true for a code step. " +
 		"With groups or context, note order guides the walk; remaining hunks follow. They accept, reject or comment on each hunk, and " +
-		"can finish early. A rejected hunk is reverted in the working tree. Answer comments with reply (step). " +
+		"can finish early. A rejected hunk's old text is restored in the working tree. Answer comments with reply (step). " +
 		"Replaces any trail being shown.",
 }, showReview)
 

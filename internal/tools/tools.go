@@ -29,8 +29,8 @@ while it is; a call fails with "hiss is not open" when it isn't.
   approaches. Routine edits don't need a review: reviewing everything is
   tiresome, so send one when it matters. Notes can cover a range of lines.
 - After show_review, wait with await_review. It returns on each comment or
-  rejection (a rejected hunk is already reverted in the working tree; fix it
-  with a new edit) and when the review ends. Answer comments with reply (step),
+  rejection (a rejected hunk's old text is already restored in the working
+  tree; fix it with a new edit) and when the review ends. Answer comments with reply (step),
   then wait again until the review is over.
 - To walk the user through code (a flow, call sites, affected places), use
   show_trail rather than listing file:line in chat. A step can point at a line

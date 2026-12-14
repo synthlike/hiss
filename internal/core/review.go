@@ -526,12 +526,12 @@ func (e *Editor) recordVerdict(s *Step, accept bool, reason string) bool {
 	} else {
 		s.Verdict, s.Reason = Rejected, reason
 		s.Reverted = e.revertHunk(s)
-		tell := "I rejected this hunk and the old text is back"
+		tell := "I rejected this hunk and the old text is restored"
 		e.Msg = fmt.Sprintf("rejected hunk %d and restored the old text", s.N)
 		if s.Reverted {
 			s.Removed = nil
 		} else {
-			tell = "I rejected this hunk, but it has changed since, so it's still in place"
+			tell = "I rejected this hunk, but it changed since, so the old text wasn't restored"
 			e.Msg = fmt.Sprintf("rejected hunk %d; it changed since, so it wasn't restored", s.N)
 		}
 		if reason != "" {
@@ -624,7 +624,7 @@ func (t *Trail) report(e *Editor) string {
 		}
 		fmt.Fprintf(&sb, "  %s %s:%d", Rejected, e.relName(s.Buf), s.Line()+1)
 		if !s.Reverted {
-			sb.WriteString(" (changed since, so still in place)")
+			sb.WriteString(" (changed since, not restored)")
 		}
 		if s.Reason != "" {
 			sb.WriteString(": " + s.Reason)
