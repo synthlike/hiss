@@ -353,3 +353,36 @@ func TestMixedMapPreview(t *testing.T) {
 	check(draw("l", "j"), "+ var price = 4", "- var price = 3")
 	check(draw("+"), "1/1 reviewed", "✓ Raise price", "finished")
 }
+
+func TestMapWrapsLabels(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "wrap.go")
+	if err := os.WriteFile(path, []byte("a\nb\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b, err := core.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := core.New(b)
+	e.Resize(30, 14)
+	if err := e.ShowTrail("agent", "wrap", []core.StepInput{
+		{Path: path, ID: "a", Title: "Start"},
+		{Path: path, Parent: "a", Title: "Load the settings from the config file", Subtitle: "reads every layer before merging them", Line: 2},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.HandleKey("space")
+	e.HandleKey("m")
+	g := newGrid(30, 14)
+	Draw(g, e)
+	var rows []string
+	for y := 0; y < 14; y++ {
+		rows = append(rows, g.row(y))
+	}
+	all := strings.Join(rows, "\n")
+	for _, want := range []string{"config file", "merging them"} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("label cut off, missing %q:\n%s", want, all)
+		}
+	}
+}

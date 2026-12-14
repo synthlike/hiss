@@ -61,7 +61,12 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 		}
 	}
 	drawText(s, 1, 0, w, header, 0, style(styleDim))
-	type point struct{ x, y, axis, left, last int }
+	// A point's label and subtitle wrap at the pane's edge; the label's first
+	// row is y and its subtitle's last row is last.
+	type point struct {
+		x, y, axis, left, last, subX int
+		label, sub                   []string
+	}
 	points := make([]point, len(p.Map))
 	// Keep a chain on one axis. A branch starts a new axis under its label.
 	row := 0
@@ -75,7 +80,8 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			axis = points[n.Parent].axis
 			left = points[n.Parent].left
 		}
-		half := min(utf8.RuneCountInString(n.Label)/2, 12)
+		label := mapLabel(n)
+		half := min(utf8.RuneCountInString(label)/2, 12)
 		if n.Branch {
 			if n.Parent < 0 {
 				axis = 1
@@ -94,13 +100,21 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			if i > 0 {
 				row += 2
 			}
-			x = max(left, axis-half)
+			x = centered(left, axis, w, label)
 		}
-		y := row
+		pt := point{x: x, y: row, axis: axis, left: left}
+		pt.label = core.WrapText(label, w-x)
+		row += len(pt.label) - 1
 		if n.Subtitle != "" {
-			row++
+			pt.subX = x
+			if !n.Branch {
+				pt.subX = centered(left, axis, w, n.Subtitle)
+			}
+			pt.sub = core.WrapText(n.Subtitle, w-pt.subX)
+			row += len(pt.sub)
 		}
-		points[i] = point{x, y, axis, left, row}
+		pt.last = row
+		points[i] = pt
 		row++
 	}
 	selected := points[p.Selected]
@@ -141,16 +155,8 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 			put(pt.axis, pt.y-2, "│")
 			put(pt.axis, pt.y-1, "▼")
 		}
-		if n.Subtitle != "" {
-			x := pt.x
-			if !n.Branch {
-				x = max(pt.left, pt.axis-utf8.RuneCountInString(n.Subtitle)/2)
-			}
-			put(x, pt.last, n.Subtitle)
-		}
-		y := pt.y - top + 1
-		if y < 1 || y >= h-1 {
-			continue
+		for j, line := range pt.sub {
+			put(pt.subX, pt.last-len(pt.sub)+1+j, line)
 		}
 		st := styleText
 		if n.Heading {
@@ -165,21 +171,11 @@ func drawMap(s Screen, w, h int, p *core.Picker, msg string) {
 		if i == p.Selected {
 			st = styleSel
 		}
-		label := n.Label
-		if n.Hunk {
-			mark := "○ "
-			if n.Verdict == core.Accepted {
-				mark = "✓ "
+		for j, line := range pt.label {
+			if y := pt.y + j - top + 1; y >= 1 && y < h-1 {
+				drawText(s, pt.x, y, w, line, 0, style(st))
 			}
-			if n.Verdict == core.Rejected {
-				mark = "✗ "
-			}
-			label = mark + label
 		}
-		if n.Folded {
-			label = "▸ " + label
-		}
-		drawText(s, pt.x, y, w, label, 0, style(st))
 	}
 	if progress == "" {
 		if i := p.Map[p.Selected].Step; i >= 0 {
@@ -299,4 +295,34 @@ func drawPreview(s Screen, split, w, h int, p *core.Picker) {
 		drawText(s, split+3+gutter, y, w, string(t.Line(line)), t.LineStart(line), codeStyle)
 	}
 	drawText(s, split+2, h-1, w, hint, 0, style(divider))
+}
+
+// mapLabel is a node's label with its verdict and fold marks.
+func mapLabel(n core.MapNode) string {
+	label := n.Label
+	if n.Hunk {
+		mark := "○ "
+		if n.Verdict == core.Accepted {
+			mark = "✓ "
+		}
+		if n.Verdict == core.Rejected {
+			mark = "✗ "
+		}
+		label = mark + label
+	}
+	if n.Folded {
+		label = "▸ " + label
+	}
+	return label
+}
+
+// centered puts text under a chain's axis, or at the chain's left edge
+// when it would not fit and has to wrap.
+func centered(left, axis, w int, text string) int {
+	n := utf8.RuneCountInString(text)
+	x := max(left, axis-n/2)
+	if x+n > w {
+		return left
+	}
+	return x
 }

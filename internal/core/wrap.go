@@ -1,6 +1,9 @@
 package core
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Long lines wrap at the screen's edge, after a space when one fits. The
 // gutter before the text holds a mark column, the line number and a space.
@@ -75,4 +78,19 @@ func rowOf(rows []int, off int) int {
 		r++
 	}
 	return r
+}
+
+// WrapText splits s into rows of at most w columns, breaking after spaces
+// when one fits. Trailing blanks of a row are dropped.
+func WrapText(s string, w int) []string {
+	starts := wrapAt(s, max(1, w))
+	rows := make([]string, len(starts))
+	for i, start := range starts {
+		end := len(s)
+		if i+1 < len(starts) {
+			end = starts[i+1]
+		}
+		rows[i] = strings.TrimRight(s[start:end], " \t")
+	}
+	return rows
 }
