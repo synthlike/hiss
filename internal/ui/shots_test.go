@@ -269,25 +269,6 @@ func (s *studio) jsonChange(t *testing.T) {
 }
 
 var scenes = []scene{
-	{"map", func(t *testing.T, s *studio) {
-		handler := s.path("server/hello.go")
-		tests := s.path("server/hello_test.go")
-		err := s.ed.ShowTrail("agent", "How GET /hello works", []core.StepInput{
-			{Path: s.path("cmd/greet/main.go"), Line: 11, ID: "main", Title: "main()", Subtitle: "Listen on :8080"},
-			{Path: handler, Line: 17, End: 21, ID: "routes", Parent: "main", Title: "Routes()", Subtitle: "Build the router"},
-			{Path: handler, Line: 19, ID: "get", Parent: "routes", Title: "GET /hello", Subtitle: "Match the request"},
-			{Path: handler, Line: 9, End: 12, ID: "name", Parent: "get", Title: "greet()", Subtitle: "Choose a name",
-				Note: "Get returns an empty string for both /hello and /hello?name=. Both requests get the same greeting."},
-			{Path: handler, Line: 13, ID: "named", Parent: "name", Title: "With a name", Subtitle: "Hello, Ada!"},
-			{Path: tests, Line: 8, End: 14, Parent: "named", Title: "TestGreet", Subtitle: "Check the supplied name"},
-			{Path: handler, Line: 10, End: 12, ID: "default", Parent: "name", Title: "Without a name", Subtitle: "Hello, world!"},
-			{Path: tests, Line: 16, End: 22, Parent: "default", Title: "TestGreetDefault", Subtitle: "Check the fallback"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.keys("space", "m", "j", "j", "j")
-	}},
 	{"review-map", func(t *testing.T, s *studio) {
 		s.open(t, "server/hello.go")
 		s.jsonChange(t)
@@ -314,57 +295,6 @@ var scenes = []scene{
 		if s.ed.Picker.MapStep() != s.ed.Trail().Steps[2] || s.ed.Picker.ReviewProgress() != "1/3 reviewed" {
 			t.Fatal("expected to preview the JSON response")
 		}
-	}},
-	{"review", func(t *testing.T, s *studio) {
-		s.open(t, "server/hello.go")
-		s.jsonChange(t)
-		_, _, err := s.ed.ShowReview("agent", "JSON greetings", "", nil, []core.StepInput{
-			{Path: s.path("server/hello.go"), Line: 14, End: 17, Note: "The body is JSON now; clients that read plain text break."},
-			{Path: s.path("server/hello_test.go"), Line: 11, Note: "The test expects the encoder's trailing newline."},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.keys("+") // accept the import; the cursor moves on to the body
-		s.keys("#")
-		s.typeText("Should errors be JSON too?")
-		s.keys("enter")
-		s.ed.TakeNews()
-		if err := s.ed.ReplyStep("agent", 2, "Yes: I'll add a small helper so every response has the same shape."); err != nil {
-			t.Fatal(err)
-		}
-	}},
-	{"code-tour", func(t *testing.T, s *studio) {
-		s.open(t, "server/hello.go")
-		err := s.ed.ShowTrail("agent", "How a request becomes a response", []core.StepInput{
-			{Path: s.path("cmd/greet/main.go"), Line: 11, Note: "main serves the routes on :8080."},
-			{Path: s.path("server/hello.go"), Line: 19, Note: "The router matches GET /hello and calls greet."},
-			{Path: s.path("server/hello.go"), Line: 9, End: 12, Note: "Read the visitor's name; fall back to a friendly default."},
-			{Path: s.path("server/hello.go"), Line: 13, Note: "Write the greeting as plain text."},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		comment := func(text string) {
-			s.keys("#")
-			s.typeText(text)
-			s.keys("enter")
-		}
-		reply := func(n int, text string) {
-			s.ed.TakeNews()
-			if err := s.ed.ReplyStep("agent", n, text); err != nil {
-				t.Fatal(err)
-			}
-		}
-		s.keys("]", "s", "]", "s") // show_trail opened step 1
-		comment("What if the name has HTML in it?")
-		reply(3, "It's sent as text/plain, so browsers show it as text. Worth escaping once we answer in JSON or HTML.")
-		s.keys("]", "s")
-		comment("Could this be JSON?")
-		reply(4, "Yes, two lines:\nw.Header().Set(\"Content-Type\", \"application/json\")\njson.NewEncoder(w).Encode(map[string]string{\"message\": ...})\nShall I make it, with the test?")
-		comment("Yes, but keep plain text for curl users")
-		reply(4, "Will do: JSON by default, text/plain when Accept asks for it.")
-		s.keys("[", "s", "]", "s")
 	}},
 	{"run-http", func(t *testing.T, s *studio) {
 		// A stand-in for the staging server: the JSON greeting, without a

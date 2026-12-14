@@ -242,7 +242,7 @@ timeout, such as `PGCONNECT_TIMEOUT=5`, make failures easier to diagnose.
 the request or test process. Hiss doesn't turn variables into headers;
 add `-H "X-Tenant-ID: $TENANT_ID"` when your API requires it.
 
-**Sign or encrypt Hurl requests.** With the `[hurl]` rule from the README,
+**Sign or encrypt Hurl requests.** With the `[hurl]` rule from the [README](../README.md#run-http-and-sql),
 growl fills `{{API_URL}}` and friends from the environment, so the source
 script's assignments reach `.hurl` files too. For an API that wants signed or
 encrypted requests, set `GROWL_SIGNER` or `GROWL_ENCRYPT` in that

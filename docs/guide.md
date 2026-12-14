@@ -2,8 +2,19 @@
 
 ## Connecting an agent
 
-[Register hiss with your MCP client](../README.md#connect-your-agent) and
-start both the editor and the agent in the same project. The client runs
+Register hiss once with your agent:
+
+| Agent | Command |
+| --- | --- |
+| [Antigravity CLI](https://antigravity.google/docs/mcp/) | `agy mcp add hiss hiss mcp` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `claude mcp add --scope user hiss -- hiss mcp` |
+| [Codex CLI](https://developers.openai.com/codex/mcp/) | `codex mcp add hiss -- hiss mcp` |
+| [Pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) | `pi mcp add hiss -- hiss mcp` |
+
+For other MCP clients, configure a local **stdio** server named `hiss`
+with command `hiss` and arguments `["mcp"]`.
+
+Start both the editor and the agent in the same project. The client runs
 `hiss mcp` over stdio. The bridge looks for an editor in the nearest Git
 root, falling back to the working directory outside Git.
 
@@ -34,18 +45,18 @@ file for changes about once a second, on focus and when you switch files.
   range (`:rv HEAD~2`, `:rv main..fix`). Use `]s` to move between steps.
   `+` accepts a hunk. `-` asks for an optional reason before restoring the
   old text in your working tree. Unsaved edits stay unsaved. Git history
-  stays intact. If the hunk has changed, hiss leaves it in place and tells
-  the agent. Decide every hunk or finish early with `:rf [message]`.
+  stays intact. If the hunk has changed since, hiss doesn't restore it and
+  tells the agent. Decide every hunk or finish early with `:rf [note]`.
   The agent can collect the final report with `await_review`.
   The summary and `space t` flag omitted deleted files and, in the default
   review, untracked files. Explicit revisions only cover changes in Git.
 - **Explore a trail.** `space t` searches the steps and `space m` maps them.
   In the map, use `j` and `k` to move, `h` and `l` to fold or expand,
-  and Enter to open the selected location. Tab moves focus to the preview
-  for scrolling. On narrow screens the diff appears below the map.
+  and `enter` to open the selected location. `tab` moves focus to the preview
+  for scrolling, and `<` / `>` narrow or widen the map beside it. On narrow screens the diff appears below the map.
 - **Review in the map.** A step can show code or the original Git diff.
-  `+` keeps a hunk, `-` opens a rejection prompt and `#` starts a comment.
-  Enter submits the prompt and Esc cancels it. Only changes take a verdict.
+  `+` accepts a hunk, `-` opens a rejection prompt and `#` starts a comment.
+  `enter` submits the prompt and `esc` cancels it. Only changes take a verdict.
   The next pending hunk opens automatically, even inside a folded group.
   The map keeps the original patch visible after a decision.
 - **Organize a review over MCP.** In `show_review`, a note can give a hunk
@@ -60,14 +71,14 @@ file for changes about once a second, on focus and when you switch files.
   The `pending` label disappears when the agent collects the comment.
 - **One trail at a time.** An agent can't replace an unfinished review or
   unread comments. `:tc` clears the trail. Both `:tc` and `:rv` ask before
-  discarding unfinished work. Press `y` to confirm or Esc to keep it.
+  discarding unfinished work. Press `y` to confirm or `esc` to keep it.
 - **Follow up.** Agents waiting with `await_review` receive comments as you
   leave them. If the turn has ended, tell your agent to check hiss for new
   comments. It can respond inline with `reply`.
 - **Keep outside changes.** Files without unsaved edits reload when they change
   on disk. If a file with unsaved edits
-  changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` brings your
-  version back).
+  changed, `:w` refuses: `:w!` overwrites, `:e!` reloads (`u` undoes the
+  reload).
 - **Close what you're done with.** `:bc` (`:buffer-close`) closes the file on
   screen unless it has unsaved changes or trail steps.
 - **Point at code.** Select a block of code in hiss and ask your agent
@@ -79,9 +90,9 @@ file for changes about once a second, on focus and when you switch files.
 | `+` / `-` / `#` | accept / reject / comment |
 | `space f` `b` `t` | pick a file, buffer or step |
 | `space m` | open the trail map with code preview on wide screens |
-| `n` in the map | toggle the selected step’s note in the preview |
-| `Tab` / `p` in the map | focus the other pane / toggle preview |
-| `:rf [word]` | finish the review |
+| `n` in the map | toggle the selected step’s note and comments in the preview |
+| `tab` / `p` in the map | focus the other pane / toggle preview |
+| `:rf [note]` | finish the review |
 
 ## Editing
 
@@ -90,7 +101,7 @@ file for changes about once a second, on focus and when you switch files.
   `f` `t` `F` `T` select to a character on the line, `r` replaces the
   selection's characters, `>` / `<` indent and `J` joins lines.
 - `]f` / `[f` go to the next / previous function. `]e` / `[e` go to the next /
-  previous line indented like the cursor's, within its block: the next element
+  previous sibling, a line indented like the cursor's, within its block: the next element
   of a JSON array, the next statement, or at the top of a Go file the next
   declaration. `mm` goes to the matching bracket.
 - `/` searches as you type, `n` / `N` repeat, `*` searches for the selection.
@@ -139,7 +150,7 @@ the text, so the cursor stays put. `esc` hides the panel and `C-c` cancels.
   (see below). In Markdown, a fenced block runs with the rule for its language.
 - **Output.** `space o` opens the whole output as `*out*`, where `enter` on a
   `file:line` goes to it and on a `--- FAIL: TestX/case` line runs that test
-  again. `:rerun` (`:rr`) runs the last command again from anywhere.
+  again. `:rerun` (`:rr`) repeats the last run from anywhere.
 - **Saved runs.** Queries and requests worth keeping go in `.hiss/runs/`;
   `space r` lists the ones a rule matches.
 
